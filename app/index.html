@@ -156,13 +156,14 @@ function pairScreen(){
   d.style.cssText = 'position:fixed;inset:0;background:var(--bg);z-index:99;padding:48px 24px;overflow:auto';
   d.innerHTML = '<h1 style="color:var(--gold);margin:0 0 12px">Journal</h1><p>Pair this phone once. Open your journal in Safari, tap the search button, then <b>Pair a device</b>, and type the code here.</p>' +
     '<input id="pcode" inputmode="numeric" maxlength="6" placeholder="6-digit code" style="font-size:22px;letter-spacing:4px">' +
+    '<input id="pname" maxlength="40" placeholder="Name this device" style="margin-top:10px" value="' + esc((/iPhone|iPad|Android|Mac|Windows/.exec(navigator.userAgent) || ['Device'])[0] === 'Mac' ? 'Laptop' : (/iPhone|iPad|Android|Mac|Windows/.exec(navigator.userAgent) || ['Device'])[0]) + '">' +
     '<div class="row" style="margin-top:12px"><button class="btn solid" id="pgo">Pair</button></div><p id="pmsg" style="color:var(--quiet)"></p>';
   document.body.appendChild(d);
   $('#pgo').onclick = function(){
     var c = $('#pcode').value.trim(), m = $('#pmsg');
     if (!/^[0-9]{6}$/.test(c)) { m.textContent = 'Six digits, please.'; return; }
     var b = this; b.disabled = true; m.textContent = 'Pairing\u2026';
-    post({ pair: c, name: (/iPhone|iPad|Android|Mac/.exec(navigator.userAgent) || ['device'])[0] }).then(function(o){
+    post({ pair: c, name: $('#pname').value.trim() || 'Device' }).then(function(o){
       if (!o.ok) throw new Error(o.error); store('jkey', o.key); location.reload(); })
       .catch(function(e){ b.disabled = false; m.textContent = (e && e.message) || String(e); }); };
 }
@@ -556,10 +557,24 @@ function editQueue(q){
     toast('Saved'); close(); render(); };
 }
 
+function devList(rows){
+  var box = $('#devlist'); if (!box) return;
+  if (!rows) { run('listDevices').then(devList, function(){ box.textContent = ''; }); return; }
+  if (!rows.length) { box.innerHTML = '<div class="hint">No paired devices.</div>'; return; }
+  box.innerHTML = '<div class="hint" style="margin-bottom:6px">Paired devices</div>' + rows.map(function(d){
+    return '<div class="row" style="align-items:center;justify-content:space-between;min-height:44px"><span style="color:var(--ink)">' + esc(d.name || 'Device') + ' <span class="hint">\u00b7 paired ' + esc(d.added) + '</span></span><button class="btn" style="flex:0 0 auto;width:auto;min-height:44px;padding:0 16px" data-dev="' + esc(d.id) + '">Remove</button></div>';
+  }).join('');
+  box.querySelectorAll('[data-dev]').forEach(function(b){ b.onclick = function(){
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; }
+    b.disabled = true; run('unpairDevice', [b.dataset.dev]).then(function(r){ toast('Removed'); devList(r); }, function(e){ b.disabled = false; toast('Could not remove: ' + (e && e.message || e)); });
+  }; });
+}
+
 var sQuery = '';
 function renderSearch(){
   $('#main').innerHTML = '<input id="sq" type="search" placeholder="Search tasks, backlog, queue and thoughts" style="margin-top:10px" value="' + esc(sQuery) + '"><div id="sres"></div>' +
-    (GAS ? '<div style="margin-top:28px;color:var(--quiet)"><button class="btn" id="pairbtn">Pair a device</button><div id="pairout" style="margin-top:8px"></div></div>' : '');
+    (GAS ? '<div style="margin-top:28px;color:var(--quiet)"><button class="btn" id="pairbtn">Pair a device</button><div id="pairout" style="margin-top:8px"></div><div id="devlist" style="margin-top:16px"></div></div>' : '');
+  if (GAS) devList();
   if ($('#pairbtn')) $('#pairbtn').onclick = function(){ var b = this; b.disabled = true; run('newPairCode').then(function(c){ b.disabled = false; $('#pairout').innerHTML = 'Code <b style="font-size:22px;letter-spacing:3px;color:var(--ink)">' + esc(c) + '</b> \u00b7 type it into the Home Screen app within 10 minutes.'; }, function(e){ b.disabled = false; toast('Could not make a code: ' + (e && e.message || e)); }); };
   var box = $('#sq');
   box.oninput = function(){ sQuery = box.value; searchResults(); };
