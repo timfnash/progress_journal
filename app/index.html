@@ -206,6 +206,7 @@ function dayOf(t){ return t.planned || (t.due && t.due >= D.today ? t.due : '');
 function taskHtml(t, opts){
   opts = opts || {};
   var meta = [];
+  if (t.start) meta.push('<span style="color:var(--gold)">' + esc(t.start + '\u2013' + endOf(t)) + '</span>');
   if (t.area) meta.push('<span>' + esc(t.area) + '</span>');
   if (t.tags) meta.push('<span class="chip">' + esc(t.tags) + '</span>');
   if (t.due) meta.push('<span class="' + (t.due < D.today ? 'late' : '') + '">due ' + esc(nice(t.due)) + '</span>');
@@ -228,6 +229,9 @@ function whenChips(){
     '<input type="date" class="whenpick" style="display:none;margin-top:6px"></div>';
 }
 function planTo(id, day){ dragId = id; dropOn(day); toast('Planned for ' + (day === D.today ? 'today' : day === addDays(D.today, 1) ? 'tomorrow' : nice(day))); }
+function endOf(t){ var p = String(t.start).split(':'), m = +p[0] * 60 + (+p[1] || 0) + (+t.mins || 30); m = m % 1440; return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + m % 60).slice(-2); }
+function durLabel(m){ m = +m || 30; return m < 60 ? m + ' min' : (m % 60 ? Math.floor(m / 60) + 'h ' + m % 60 + 'm' : m / 60 + 'h'); }
+function byStart(a, b){ return String(a.start).localeCompare(String(b.start)); }
 function recLabel(r){ var m = { 'every day': 'Daily', 'every week': 'Weekly', 'every month': 'Monthly', 'every year': 'Yearly' }; return m[String(r).trim().toLowerCase()] || r; }
 function sortTasks(a, b){ return (a.order || 999) - (b.order || 999) || (a.due || '9').localeCompare(b.due || '9') || a.title.localeCompare(b.title); }
 
@@ -313,9 +317,11 @@ function renderToday(){
   if (proposed.length) html += '<h2>Proposed <span class="n">' + proposed.length + '</span></h2>' + proposed.map(function(t){ return taskHtml(t, {showArea:true}); }).join('');
   html += agendaHtml();
   var roT = reorderDay === D.today;
-  html += '<h2>Today <span class="n">' + today.length + '</span>' + roButton(D.today, today.length) + '</h2>' +
+  var timedT = today.filter(function(t){ return t.start; }).sort(byStart); today = today.filter(function(t){ return !t.start; });
+  if (timedT.length) html += '<h2>Time allocated <span class="n">' + timedT.length + '</span></h2>' + timedT.map(function(t){ return taskHtml(t, {}); }).join('');
+  html += '<h2>' + (timedT.length ? 'Other tasks' : 'Today') + ' <span class="n">' + today.length + '</span>' + roButton(D.today, today.length) + '</h2>' +
     (today.length ? today.map(function(t){ return taskHtml(t, {reorder: roT}); }).join('')
-      : '<div class="empty">Nothing planned. Put tasks on today from Plan, or with Do on in a task.</div>');
+      : '<div class="empty">' + (timedT.length ? 'None.' : 'Nothing planned. Put tasks on today from Plan, or with Do on in a task.') + '</div>');
   if (carried.length) html += '<h2>Carried over <span class="n">' + carried.length + '</span></h2>' + carried.map(function(t){ return taskHtml(t, {showArea:true}); }).join('');
   if (overdue.length) html += '<h2>Overdue <span class="n">' + overdue.length + '</span></h2>' + overdue.map(function(t){ return taskHtml(t, {showArea:true}); }).join('');
   var doneToday = D.tasks.filter(function(t){ return t.status === 'done' && t.completed === D.today; }).length +
@@ -407,13 +413,14 @@ function renderDay(){
   var pool = active();
   var list = pool.filter(pass).filter(function(t){ return t.status === 'open' && dayOf(t) === d; }).sort(sorter());
   var label = d === addDays(D.today, 1) ? 'Tomorrow' : nice(d), ro = reorderDay === d;
+  var timedD = list.filter(function(t){ return t.start; }).sort(byStart); list = list.filter(function(t){ return !t.start; });
   var html = planSeg() + filterBar(pool) +
     '<div style="display:flex;align-items:center;gap:8px;margin:12px 4px 0"><button class="btn" style="min-height:40px" id="dayback">\u2190 Plan</button>' +
     '<button class="btn" style="min-width:40px;min-height:40px" id="dayprev" aria-label="Previous day">\u2039</button><button class="btn" style="min-width:40px;min-height:40px" id="daynext" aria-label="Next day">\u203a</button>' +
     '<span style="color:var(--gold);font-weight:600;font-size:17px">' + esc(label) + '</span></div>' +
-    dayAgendaHtml(d) +
-    '<h2>' + esc(label) + ' <span class="n">' + list.length + '</span>' + roButton(d, list.length) + '</h2>' +
-    (list.length ? list.map(function(t){ return taskHtml(t, {showArea:true, reorder: ro}); }).join('') : '<div class="empty">Nothing planned for this day.</div>');
+    dayAgendaHtml(d) + (timedD.length ? '<h2>Time allocated <span class="n">' + timedD.length + '</span></h2>' + timedD.map(function(t){ return taskHtml(t, {showArea:true}); }).join('') : '') +
+    '<h2>' + (timedD.length ? 'Other tasks' : esc(label)) + ' <span class="n">' + list.length + '</span>' + roButton(d, list.length) + '</h2>' +
+    (list.length ? list.map(function(t){ return taskHtml(t, {showArea:true, reorder: ro}); }).join('') : '<div class="empty">' + (timedD.length ? 'None.' : 'Nothing planned for this day.') + '</div>');
   $('#main').innerHTML = html; wire(); wireFilters(); wirePlanSeg(); wireReorder();
   $('#dayback').onclick = function(){ planTab = 'plan'; reorderDay = null; render(); };
   $('#dayprev').onclick = function(){ var p = addDays(d, -1); reorderDay = null; if (p <= D.today) { planTab = 'today'; } else { dayView = p; } render(); window.scrollTo(0, 0); };
@@ -1025,7 +1032,7 @@ function dropOn(day, beforeId){
 function edit(t){ taskPanel(t); }
 function taskPanel(t){
   var isNew = !t;
-  if (isNew) t = { title: '', area: lastArea || '', tags: '', due: '', planned: planTab === 'today' ? D.today : planTab === 'day' && dayView ? dayView : '', rec: '', links: '', notes: '', status: 'open' };
+  if (isNew) t = { start: '', mins: null, title: '', area: lastArea || '', tags: '', due: '', planned: planTab === 'today' ? D.today : planTab === 'day' && dayView ? dayView : '', rec: '', links: '', notes: '', status: 'open' };
   var opts = [['0','Today'],['1','Tomorrow'],['7','Next week']].map(function(o){ return [o[0], o[1], addDays(D.today, +o[0])]; });
   var picked = t.planned && !opts.some(function(o){ return o[2] === t.planned; });
   var links = (t.links || '').split(/\s+/).filter(function(x){ return /^https?:/.test(x); });
@@ -1039,6 +1046,9 @@ function taskPanel(t){
       '<button type="button" class="fchip' + (picked ? ' on' : '') + '" data-d="pick">' + (picked ? esc(nice(t.planned)) : 'Pick') + '</button>' +
       '<button type="button" class="fchip" id="t_pclr" title="Clear date" style="display:' + (t.planned ? 'inline-block' : 'none') + '">\u2715</button></div>' +
     '<input type="date" id="t_plan" value="' + esc(t.planned) + '" style="display:' + (picked ? 'block' : 'none') + ';margin-top:6px">' +
+    sec('time', 'Time', t.start ? t.start + '\u2013' + endOf(t) : '', '<div style="display:flex;gap:8px;align-items:center"><input type="time" id="t_start" step="300" value="' + esc(t.start || '') + '" style="flex:1;min-width:0">' +
+      '<select id="t_mins" style="flex:1;min-width:0">' + [15,30,45,60,90,120,180].map(function(m){ return '<option value="' + m + '"' + ((+t.mins || 60) === m ? ' selected' : '') + '>' + durLabel(m) + '</option>'; }).join('') + '</select>' +
+      '<button type="button" class="fchip" id="t_tclr" title="Clear time">\u2715</button></div><div style="color:var(--quiet);font-size:13px;margin:4px 2px 0">Goes in your Journal calendar on its Do day.</div>') +
     sec('rec', 'Repeat', ({ 'every day': 'Daily', 'every week': 'Weekly', 'every month': 'Monthly' })[t.rec] || t.rec,
       '<div class="chips" id="t_recs">' + [['every day','Daily'],['every week','Weekly'],['every month','Monthly']].map(function(o){ return '<button type="button" class="fchip' + (t.rec === o[0] ? ' on' : '') + '" data-r="' + o[0] + '">' + o[1] + '</button>'; }).join('') +
       '<button type="button" class="fchip' + (t.rec && ['every day','every week','every month'].indexOf(t.rec) < 0 ? ' on' : '') + '" data-r="pick">Pick</button></div>' +
@@ -1063,6 +1073,7 @@ function taskPanel(t){
   plan.onchange = mark;
   $('#t_pclr').onclick = function(){ plan.value = ''; plan.style.display = 'none'; mark(); };
   $('#t_dclr').onclick = function(){ $('#t_due').value = ''; };
+  $('#t_tclr').onclick = function(){ $('#t_start').value = ''; };
   var rec = $('#t_rec');
   document.querySelectorAll('#t_recs [data-r]').forEach(function(b){ b.onclick = function(){
     document.querySelectorAll('#t_recs [data-r]').forEach(function(x){ if (x !== b) x.classList.remove('on'); });
@@ -1072,7 +1083,8 @@ function taskPanel(t){
   $('#t_close').onclick = close;
   $('#t_save').onclick = function(){
     var title = v('t_title'); if (!title) { toast('Add a task'); $('#t_title').focus(); return; }
-    t.title = title; t.area = $('#t_area').value; t.tags = $('#t_tags').value; if (t.planned !== plan.value) t.order = null; t.planned = plan.value; t.due = v('t_due'); t.rec = v('t_rec'); t.links = v('t_links'); t.notes = $('#t_notes').value;
+    t.title = title; t.area = $('#t_area').value; t.tags = $('#t_tags').value; if (t.planned !== plan.value) t.order = null; t.planned = plan.value; t.due = v('t_due'); t.rec = v('t_rec'); t.links = v('t_links'); t.notes = $('#t_notes').value; t.start = v('t_start'); t.mins = t.start ? +$('#t_mins').value : null;
+    if (t.start && !t.planned) toast('Time kept. Give it a Do day to put it in the calendar.');
     if (isNew) { lastArea = t.area; store('ja', t.area); t.id = cid(); t.isNew = true;
       call('saveTask', t).then(function(){ t.created = D.today; t.source = 'app'; D.tasks.push(t); toast('Task added'); if (view === 'tasks') render(); });
     } else call('saveTask', t).then(function(){ toast('Saved'); });
