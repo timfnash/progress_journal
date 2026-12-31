@@ -58,7 +58,12 @@
     .days .task { padding:6px 7px; gap:6px; font-size:13px; line-height:1.3; border-left-width:3px; margin:4px 0; }
     .days .tick { width:15px; height:15px; border-width:1.5px; }
     .days .meta { display:none; }
+    .dayswrap { width:100vw; position:relative; left:50%; margin-left:-50vw; overflow-x:auto; padding:0 16px; box-sizing:border-box; }
+    .dayswrap .days { min-width:1120px; }
   }
+  html, body { overflow-x:clip; }
+  .day h3[data-open] { cursor:pointer; }
+  .day h3[data-open]:hover { color:var(--gold); }
   .day { background:#181a1f; border:1px solid var(--line); border-radius:12px; padding:6px 8px 10px; min-height:70px; }
   .day.over { outline:2px dashed var(--gold); }
   .day h3 { margin:4px 4px 2px; font-size:14px; font-weight:600; } .day h3 small { color:var(--quiet); font-weight:400; }
@@ -265,7 +270,7 @@ function render(){
   document.querySelectorAll('nav button').forEach(function(b){ b.classList.toggle('on', b.dataset.v === view); });
   $('#sbtn').classList.toggle('on', view === 'search');
   showSync();
-  ({ tasks: function(){ if (planTab === 'backlog' && !D.tasks.some(function(t){ return t.status === 'backlog'; })) planTab = 'plan'; ({ today: renderToday, plan: renderPlan, backlog: renderBacklog })[planTab](); }, library: renderLibrary,
+  ({ tasks: function(){ if (planTab === 'backlog' && !D.tasks.some(function(t){ return t.status === 'backlog'; })) planTab = 'plan'; ({ today: renderToday, plan: renderPlan, backlog: renderBacklog, day: renderDay })[planTab](); }, library: renderLibrary,
      today: renderToday, plan: renderPlan,
      backlog: renderBacklog, queue: renderQueue, search: renderSearch, progress: renderProgress })[view]();
 }
@@ -323,7 +328,7 @@ function groupByArea(list, opts){
 var planTab = 'today';
 function planSeg(){ var hasB = D.tasks.some(function(t){ return t.status === 'backlog'; }); if (!hasB && planTab === 'backlog') planTab = 'plan';
   return '<div class="seg" style="margin-top:8px">' + [['today','Today'],['plan','Plan']].concat(hasB ? [['backlog','Backlog']] : []).map(function(p){
-  return '<button data-pt="' + p[0] + '" class="' + (planTab === p[0] ? 'on' : '') + '">' + p[1] + '</button>'; }).join('') + '</div>' + addBtn('task', '+ Task'); }
+  return '<button data-pt="' + p[0] + '" class="' + (planTab === p[0] || (planTab === 'day' && p[0] === 'plan') ? 'on' : '') + '">' + p[1] + '</button>'; }).join('') + '</div>' + addBtn('task', '+ Task'); }
 function wirePlanSeg(){ document.querySelectorAll('[data-pt]').forEach(function(b){ b.onclick = function(){ planTab = b.dataset.pt; reorderDay = null; render(); window.scrollTo(0, 0); }; }); }
 
 var reorderDay = null;
@@ -355,15 +360,15 @@ function renderPlan(){
   var a = pool.filter(pass), srt = sorter();
   var p0 = D.today.split('-'), offset = (new Date(+p0[0], +p0[1] - 1, +p0[2]).getDay() + 6) % 7;
   var nDays = 14 + (7 - (offset + 14) % 7) % 7;
-  var html = planSeg() + filterBar(pool) + '<div class="days">';
+  var html = planSeg() + filterBar(pool) + '<div class="dayswrap"><div class="days">';
   for (var k = 0; k < offset; k++) html += '<div class="day pad"></div>';
   for (var i = 0; i < nDays; i++){
     var d = addDays(D.today, i);
     var list = a.filter(function(t){ return dayOf(t) === d; }).sort(srt);
-    html += '<div class="day' + (i === 0 ? ' today' : '') + (list.length ? '' : ' empty-day') + '" data-day="' + d + '"><h3>' + (i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : esc(nice(d))) +
+    html += '<div class="day' + (i === 0 ? ' today' : '') + (list.length ? '' : ' empty-day') + '" data-day="' + d + '"><h3 data-open="' + d + '" title="Open this day">' + (i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : esc(nice(d))) +
       ' <small>' + list.length + '</small>' + roButton(d, list.length) + '</h3>' + list.map(function(t){ return taskHtml(t, {showArea:true, reorder: reorderDay === d}); }).join('') + '</div>';
   }
-  html += '</div>';
+  html += '</div></div>';
   var later = a.filter(function(t){ var x = dayOf(t); return x && x > addDays(D.today, nDays - 1); }).sort(function(x, y){ return dayOf(x).localeCompare(dayOf(y)); });
   var none = a.filter(function(t){ return !dayOf(t) && !(t.planned && t.planned < D.today) && !(t.due && t.due < D.today); }).sort(srt);
   var past = a.filter(function(t){ return (t.planned && t.planned < D.today) || (!t.planned && t.due && t.due < D.today); }).sort(srt);
@@ -371,6 +376,42 @@ function renderPlan(){
   if (past.length) html += '<h2>Overdue or carried over <span class="n">' + past.length + '</span></h2>' + past.map(function(t){ return taskHtml(t, {showArea:true}); }).join('');
   if (later.length) html += '<h2>Later <span class="n">' + later.length + '</span></h2>' + later.map(function(t){ return taskHtml(t, {showArea:true}); }).join('');
   $('#main').innerHTML = html; wire(); wireDrag(); wireFilters(); wirePlanSeg(); wireReorder();
+  document.querySelectorAll('[data-open]').forEach(function(h){ h.onclick = function(ev){ if (ev.target.closest('[data-ro]')) return;
+    var d = h.dataset.open; if (d === D.today) { planTab = 'today'; } else { dayView = d; planTab = 'day'; } reorderDay = null; render(); window.scrollTo(0, 0); }; });
+}
+
+var dayView = null, AGD = {}, agdBusy = {};
+function dayAgendaHtml(d){
+  var a = AGD[d];
+  if (!a || Date.now() - a.at > 60e3) loadDayAgenda(d);
+  if (!a) return '<div class="k" style="margin:6px 4px;color:var(--quiet);font-size:13px">Loading appointments\u2026</div>';
+  if (!a.events.length) return '<h2>Appointments <span class="n">0</span></h2><div class="empty" style="padding:6px 4px">Nothing in the calendar.</div>';
+  return '<h2>Appointments <span class="n">' + a.events.length + '</span></h2>' + a.events.map(function(e){
+    var k = [e.allDay ? 'all day' : e.start + '\u2013' + e.end, e.where, e.cal].filter(Boolean).map(esc).join(' \u00b7 ');
+    return '<div class="entry" style="border-left-color:var(--gold)">' +
+      (e.link ? '<a href="' + esc(e.link) + '" target="_blank">' + esc(e.title) + '</a>' : esc(e.title)) + '<div class="k">' + k + '</div></div>'; }).join('');
+}
+function loadDayAgenda(d){
+  if (agdBusy[d] || !navigator.onLine) return; agdBusy[d] = true;
+  run('getAgenda', [d]).then(function(ev){ agdBusy[d] = false; AGD[d] = { at: Date.now(), events: ev || [] };
+    if (view === 'tasks' && planTab === 'day' && dayView === d) renderDay(); }, function(){ agdBusy[d] = false; });
+}
+function renderDay(){
+  var d = dayView; if (!d || d <= D.today) { planTab = d === D.today ? 'today' : 'plan'; return render(); }
+  var pool = active();
+  var list = pool.filter(pass).filter(function(t){ return t.status === 'open' && dayOf(t) === d; }).sort(sorter());
+  var label = d === addDays(D.today, 1) ? 'Tomorrow' : nice(d), ro = reorderDay === d;
+  var html = planSeg() + filterBar(pool) +
+    '<div style="display:flex;align-items:center;gap:8px;margin:12px 4px 0"><button class="btn" style="min-height:40px" id="dayback">\u2190 Plan</button>' +
+    '<button class="btn" style="min-width:40px;min-height:40px" id="dayprev" aria-label="Previous day">\u2039</button><button class="btn" style="min-width:40px;min-height:40px" id="daynext" aria-label="Next day">\u203a</button>' +
+    '<span style="color:var(--gold);font-weight:600;font-size:17px">' + esc(label) + '</span></div>' +
+    dayAgendaHtml(d) +
+    '<h2>' + esc(label) + ' <span class="n">' + list.length + '</span>' + roButton(d, list.length) + '</h2>' +
+    (list.length ? list.map(function(t){ return taskHtml(t, {showArea:true, reorder: ro}); }).join('') : '<div class="empty">Nothing planned for this day.</div>');
+  $('#main').innerHTML = html; wire(); wireFilters(); wirePlanSeg(); wireReorder();
+  $('#dayback').onclick = function(){ planTab = 'plan'; reorderDay = null; render(); };
+  $('#dayprev').onclick = function(){ var p = addDays(d, -1); reorderDay = null; if (p <= D.today) { planTab = 'today'; } else { dayView = p; } render(); window.scrollTo(0, 0); };
+  $('#daynext').onclick = function(){ dayView = addDays(d, 1); reorderDay = null; render(); window.scrollTo(0, 0); };
 }
 
 function renderBacklog(){
@@ -978,7 +1019,7 @@ function dropOn(day, beforeId){
 function edit(t){ taskPanel(t); }
 function taskPanel(t){
   var isNew = !t;
-  if (isNew) t = { title: '', area: lastArea || '', tags: '', due: '', planned: planTab === 'today' ? D.today : '', rec: '', links: '', notes: '', status: 'open' };
+  if (isNew) t = { title: '', area: lastArea || '', tags: '', due: '', planned: planTab === 'today' ? D.today : planTab === 'day' && dayView ? dayView : '', rec: '', links: '', notes: '', status: 'open' };
   var opts = [['0','Today'],['1','Tomorrow'],['7','Next week']].map(function(o){ return [o[0], o[1], addDays(D.today, +o[0])]; });
   var picked = t.planned && !opts.some(function(o){ return o[2] === t.planned; });
   var links = (t.links || '').split(/\s+/).filter(function(x){ return /^https?:/.test(x); });
