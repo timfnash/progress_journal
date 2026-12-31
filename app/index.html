@@ -237,7 +237,10 @@ function pass(t){ return atPass(F, t); }
 function byKey(fn, desc){ return function(a, b){ var x = fn(a) || '', y = fn(b) || '';
   if (!x && y) return 1; if (x && !y) return -1;
   return (desc ? y.localeCompare(x) : x.localeCompare(y)) || a.title.localeCompare(b.title); }; }
-function sorter(){ return F.sort === 'due' ? byKey(function(t){ return t.due; }) : F.sort === 'plan' ? byKey(dayOf) :
+function areaIdx(t){ var i = D.areas.indexOf(t.area); return i < 0 ? 99 : i; }
+function byArea(cmp){ return function(a, b){ return areaIdx(a) - areaIdx(b) || cmp(a, b); }; }
+function sorter(){ var c = baseSorter(); return F.group ? byArea(c) : c; }
+function baseSorter(){ return F.sort === 'due' ? byKey(function(t){ return t.due; }) : F.sort === 'plan' ? byKey(dayOf) :
   F.sort === 'created' ? byKey(function(t){ return t.created; }, true) : sortTasks; }
 function shortArea(a){ return a === 'Home, family and friends' ? 'Home' : a; }
 function atBar(st, items, ns, right){
@@ -259,11 +262,13 @@ function atPass(st, x){ if (st.areas.length && st.areas.indexOf(x.area || '') < 
   if (st.tags.length) { var tl = tagsOf(x); if (!st.tags.some(function(t){ return t === '' ? !tl.length : tl.indexOf(t) >= 0; })) return false; } return true; }
 function filterBar(pool){
   return atBar(F, pool, 'f', '<select class="fsort" id="fsort">' + [['manual','Manual'],['plan','Date'],['due','Due'],['created','Created']].map(function(o){
-    return '<option value="' + o[0] + '"' + (F.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>');
+    return '<option value="' + o[0] + '"' + (F.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+    '<select class="fsort" id="fgroup" style="margin-left:10px"><option value="">All areas together</option><option value="1"' + (F.group ? ' selected' : '') + '>Grouped by area</option></select>');
 }
 function wireFilters(){
   atWire(F, 'f', function(){ saveF(); render(); });
   var s = $('#fsort'); if (s) s.onchange = function(){ F.sort = s.value; saveF(); render(); };
+  var g = $('#fgroup'); if (g) g.onchange = function(){ F.group = !!g.value; saveF(); render(); };
 }
 
 function render(){
@@ -344,10 +349,10 @@ function wireReorder(){
 }
 function moveTask(id, dir){
   var t = byId(id), day = reorderDay;
-  var full = active().filter(function(x){ return x.status === 'open' && dayOf(x) === day && (day || !(x.due && x.due < D.today)); }).sort(sortTasks);
+  var full = active().filter(function(x){ return x.status === 'open' && dayOf(x) === day && (day || !(x.due && x.due < D.today)); }).sort(F.group ? byArea(sortTasks) : sortTasks);
   var i = full.indexOf(t); if (i < 0) return;
   var j = i, step = dir === 'up' ? -1 : 1;
-  do { j += step; } while (j >= 0 && j < full.length && (!pass(full[j]) || (!day && full[j].area !== t.area)));
+  do { j += step; } while (j >= 0 && j < full.length && (!pass(full[j]) || ((!day || F.group) && full[j].area !== t.area)));
   if (j < 0 || j >= full.length) return;
   full.splice(i, 1); full.splice(j, 0, t);
   full.forEach(function(x, k){ x.planned = day; x.order = k + 1; });
