@@ -110,6 +110,15 @@
   .chips { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 2px; }
   a.task, a.task:visited { color:inherit; text-decoration:none; }
   .search { margin:8px 0 2px; }
+  .tick.sel { display:flex; align-items:center; justify-content:center; border-radius:6px; color:transparent; font-size:13px; line-height:1; }
+  .tick.sel.on { background:var(--gold); border-color:var(--gold); color:#14161a; }
+  .task.picked { border-color:var(--gold); }
+  #selbar { position:fixed; left:0; right:0; bottom:calc(41px + env(safe-area-inset-bottom)); z-index:7; background:#1b1e23; border-top:1px solid var(--gold); padding:10px 12px 12px; max-width:720px; margin:0 auto; }
+  #selbar .sbacts { display:flex; gap:6px; flex-wrap:wrap; }
+  #selbar .sbacts .fchip { min-height:36px; padding:6px 12px; }
+  #selbar .fchip:disabled { opacity:.4; }
+  #selbar .sbp { margin-top:10px; }
+  #selbar .k { color:var(--quiet); font-size:12.5px; }
 </style>
 </head>
 <body>
@@ -137,7 +146,7 @@ function nice(s){ if (!s) return ''; var p = s.split('-'); var d = new Date(+p[0
   if (D && D.today && +p[0] !== +D.today.slice(0, 4)) { o = { day:'numeric', month:'short', year:'numeric' }; }
   return d.toLocaleDateString('en-GB', o); }
 function toast(t){ var e = $('#toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(function(){ e.style.display = 'none'; }, 1800); }
-var WRITES = { setLogStar:1, setTaskStar:1, startQueue:1, saveTask:1, setStatus:1, completeTask:1, planDay:1, addLog:1, addQueue:1, setQueueStatus:1, addNote:1, updateLog:1, setLogStatus:1, setQueueOrder:1, updateQueue:1 };
+var WRITES = { bulkUpdate:1, setLogStar:1, setTaskStar:1, startQueue:1, saveTask:1, setStatus:1, completeTask:1, planDay:1, addLog:1, addQueue:1, setQueueStatus:1, addNote:1, updateLog:1, setLogStatus:1, setQueueOrder:1, updateQueue:1 };
 var OUT = (function(){ try { return JSON.parse(localStorage.getItem('jo')) || []; } catch(e){ return []; } })(), flushing = false;
 function saveOut(){ try { localStorage.setItem('jo', JSON.stringify(OUT)); } catch(e){} showSync(); }
 var STALE = false;
@@ -217,8 +226,9 @@ function taskHtml(t, opts){
   if (opts.backlog) btns = '<div class="btns"><button class="btn gold" data-a="bring">Bring in</button><button class="btn" data-a="drop">Drop</button></div>';
   if (opts.when) btns = '<div class="btns"><button class="mini" data-a="when" style="float:none">Plan</button></div>';
   if (opts.reorder) btns = '<div class="btns"><button class="btn mv" data-mv="up">\u2191</button><button class="btn mv" data-mv="down">\u2193</button></div>';
-  var tick = (opts.backlog || opts.reorder || t.status === 'proposed') ? '' : t.status === 'done' ? '<span class="tick done" title="Done">\u2713</span>' : '<button class="tick" data-a="done" title="Done"></button>';
-  return '<div class="task" draggable="' + (!opts.backlog) + '" data-id="' + esc(t.id) + '" style="border-left-color:' + areaColor(t.area) + '">' +
+  if (SEL) { btns = ''; opts = { showCreated: opts.showCreated }; }
+  var tick = SEL ? '<span class="tick sel' + (SEL[t.id] ? ' on' : '') + '">\u2713</span>' : (opts.backlog || opts.reorder || t.status === 'proposed') ? '' : t.status === 'done' ? '<span class="tick done" title="Done">\u2713</span>' : '<button class="tick" data-a="done" title="Done"></button>';
+  return '<div class="task' + (SEL && SEL[t.id] ? ' picked' : '') + '" draggable="' + (!opts.backlog && !SEL) + '" data-id="' + esc(t.id) + '" style="border-left-color:' + areaColor(t.area) + '">' +
     tick + '<div class="tbody"><div class="ttitle">' + esc(t.title) + '</div>' +
     (meta.length ? '<div class="meta">' + meta.join('') + '</div>' : '') + (opts.when && !opts.reorder ? whenChips() : '') + '</div>' + btns + '</div>';
 }
@@ -282,10 +292,89 @@ function wireFilters(){
   var g = $('#fgroup'); if (g) g.onchange = function(){ F.group = !!g.value; saveF(); render(); };
 }
 
+var SEL = null, selPanel = '';
+function selIds(){ var out = [], seen = {}; document.querySelectorAll('#main .task').forEach(function(el){ var id = el.dataset.id; if (id && SEL[id] && !seen[id]) { seen[id] = 1; out.push(id); } });
+  Object.keys(SEL).forEach(function(id){ if (SEL[id] && !seen[id] && byId(id)) out.push(id); }); return out; }
+function selMark(el){ var on = !!SEL[el.dataset.id]; el.classList.toggle('picked', on); var k = el.querySelector('.tick.sel'); if (k) k.classList.toggle('on', on); }
+function selToggleAll(els){ var ids = els.map(function(e){ return e.dataset.id; }), all = ids.every(function(id){ return SEL[id]; });
+  ids.forEach(function(id){ if (all) delete SEL[id]; else SEL[id] = true; }); els.forEach(selMark); selBar(); }
+function selWire(){
+  selBar(); if (!SEL) return;
+  var main = $('#main');
+  main.querySelectorAll('.day h3').forEach(function(h){ h.style.cursor = 'pointer'; h.onclick = function(ev){ ev.stopPropagation(); selToggleAll([].slice.call(h.closest('.day').querySelectorAll('.task'))); }; });
+  var kids = [].slice.call(main.children);
+  kids.forEach(function(h, i){ if (h.tagName !== 'H2') return; var els = [];
+    for (var j = i + 1; j < kids.length && kids[j].tagName !== 'H2'; j++){ var k = kids[j]; if (k.classList.contains('task')) els.push(k); else els = els.concat([].slice.call(k.querySelectorAll('.task'))); }
+    if (!els.length) return; h.style.cursor = 'pointer'; h.title = 'Tick all in this group'; h.onclick = function(){ selToggleAll(els); }; });
+}
+function hmToMin(s){ var p = String(s).split(':'); return +p[0] * 60 + (+p[1] || 0); }
+function minToHm(m){ m = ((m % 1440) + 1440) % 1440; return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + m % 60).slice(-2); }
+function selDateChips(k){ return '<div class="chips">' + [['Today', D.today], ['Tomorrow', addDays(D.today, 1)], ['Next week', addDays(D.today, 7)]].map(function(x){
+  return '<button type="button" class="fchip" data-sd="' + x[1] + '">' + x[0] + '</button>'; }).join('') + '<button type="button" class="fchip" data-sd="pick">Pick</button><button type="button" class="fchip" data-sd="">\u2715 Clear</button></div>' +
+  '<input type="date" id="sb_date" style="display:none;margin-top:6px;font-size:16px">'; }
+function selBar(){
+  var bar = $('#selbar');
+  if (!SEL) { if (bar) bar.remove(); document.body.style.paddingBottom = ''; return; }
+  if (!bar) { bar = document.createElement('div'); bar.id = 'selbar'; document.body.appendChild(bar); }
+  var n = selIds().length, dis = n ? '' : ' disabled';
+  var acts = [['do','Do'],['due','Due'],['time','Time'],['area','Area'],['tag','Tag'],['done','Done'],['drop','Drop']];
+  var h = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="flex:1;color:var(--gold)">' + (n ? n + ' selected' : 'Tick tasks or tap a heading') + '</b>' +
+    (n ? '<button type="button" class="fchip" data-sb="none">Untick all</button>' : '') + '<button type="button" class="fchip" data-sb="x" aria-label="Finish selecting">\u2715</button></div>' +
+    '<div class="sbacts">' + acts.map(function(a){ return '<button type="button" class="fchip' + (selPanel === a[0] ? ' on' : '') + '" data-sp="' + a[0] + '"' + dis + '>' + a[1] + '</button>'; }).join('') + '</div>';
+  var p = n ? selPanel : '';
+  if (p === 'do' || p === 'due') h += '<div class="sbp"><div class="k">' + (p === 'do' ? 'Do on' : 'Due') + '</div>' + selDateChips(p) + '</div>';
+  if (p === 'time') h += '<div class="sbp"><div class="row"><input type="time" id="sb_start" step="300" style="font-size:16px"><select id="sb_mins" style="font-size:16px"><option value="">Own length</option>' +
+    DURS.map(function(m){ return '<option value="' + m + '">' + durLabel(m) + '</option>'; }).join('') + '</select></div>' +
+    (n > 1 ? '<label class="check"><input type="checkbox" id="sb_b2b" checked> Back to back, in the order shown</label>' : '') +
+    '<div class="chips"><button type="button" class="btn gold" data-sb="time">Set time</button><button type="button" class="fchip" data-sb="notime">\u2715 Clear times</button></div></div>';
+  if (p === 'area') h += '<div class="sbp"><div class="chips">' + D.areas.map(function(a){ return '<button type="button" class="fchip" data-sa="' + esc(a) + '" style="--c:' + areaColor(a) + '">' + esc(shortArea(a)) + '</button>'; }).join('') +
+    '<button type="button" class="fchip" data-sa="">None</button></div></div>';
+  if (p === 'tag') h += '<div class="sbp"><input id="sb_tag" list="sb_tags" placeholder="Tag" autocapitalize="off" style="font-size:16px"><datalist id="sb_tags">' + knownTags().map(function(t){ return '<option value="' + esc(t) + '">'; }).join('') + '</datalist>' +
+    '<div class="chips"><button type="button" class="btn gold" data-sb="tagadd">Add to all</button><button type="button" class="fchip" data-sb="tagdel">Remove from all</button></div></div>';
+  if (p === 'done' || p === 'drop') h += '<div class="sbp"><div class="chips"><button type="button" class="btn gold" data-sb="' + p + '">' + (p === 'done' ? 'Mark ' + n + ' done' : 'Drop ' + n) + '</button><button type="button" class="fchip" data-sp="' + p + '">Cancel</button></div></div>';
+  bar.innerHTML = h;
+  document.body.style.paddingBottom = (bar.offsetHeight + 60) + 'px';
+  bar.onclick = selClick;
+  var dt = $('#sb_date'); if (dt) dt.onchange = function(){ if (dt.value) selDate(dt.value); };
+}
+function selApply(fn, msg){
+  var ids = selIds(), items = [], rec = false;
+  ids.forEach(function(id, i){ var t = byId(id); if (!t) return; var it = fn(t, i); if (!it) return; it.id = id; items.push(it);
+    if ('planned' in it && it.planned !== t.planned) { t.planned = it.planned; t.order = null; }
+    ['due', 'area', 'tags', 'start', 'mins'].forEach(function(k){ if (k in it) t[k] = it[k]; });
+    if (it.status === 'done') { if (t.rec) rec = true; else { t.status = 'done'; t.completed = D.today; } }
+    if (it.status === 'dropped') t.status = 'dropped'; });
+  if (!items.length) return;
+  call('bulkUpdate', items).then(function(){ if (rec) load(); });
+  if (items.some(function(it){ return it.status; })) { SEL = {}; }
+  selPanel = ''; toast(msg.replace('N', items.length)); render();
+}
+function selDate(d){ var k = selPanel; selApply(function(){ var o = {}; o[k === 'do' ? 'planned' : 'due'] = d; return o; }, (k === 'do' ? (d ? 'Planned N for ' + (d === D.today ? 'today' : nice(d)) : 'Unplanned N') : (d ? 'Due ' + nice(d) + ': N' : 'Cleared due date on N'))); }
+function selClick(ev){
+  var b = ev.target.closest('button'); if (!b || b.disabled) return;
+  if (b.dataset.sp) { selPanel = selPanel === b.dataset.sp ? '' : b.dataset.sp; selBar(); return; }
+  if (b.dataset.sd !== undefined) { if (b.dataset.sd === 'pick') { var dt = $('#sb_date'); dt.style.display = 'block'; if (dt.showPicker) try { dt.showPicker(); } catch (e) {} dt.focus(); return; } selDate(b.dataset.sd); return; }
+  if (b.dataset.sa !== undefined) { var a = b.dataset.sa; selApply(function(){ return { area: a }; }, a ? 'Moved N to ' + shortArea(a) : 'Cleared area on N'); return; }
+  var k = b.dataset.sb;
+  if (k === 'x') { SEL = null; selPanel = ''; render(); return; }
+  if (k === 'none') { SEL = {}; document.querySelectorAll('#main .task').forEach(selMark); selBar(); return; }
+  if (k === 'time') { var st = $('#sb_start').value; if (!st) { toast('Pick a start time'); return; }
+    var fixed = +$('#sb_mins').value || 0, b2b = $('#sb_b2b') ? $('#sb_b2b').checked : false, cur = hmToMin(st);
+    selApply(function(t){ var m = fixed || t.mins || 30, s = b2b ? cur : hmToMin(st); cur = s + m; return { start: minToHm(s), mins: m, planned: t.planned || dayOf(t) || D.today }; }, 'Timed N'); return; }
+  if (k === 'notime') { selApply(function(t){ return t.start ? { start: '', mins: null } : null; }, 'Cleared time on N'); return; }
+  if (k === 'tagadd' || k === 'tagdel') { var tg = $('#sb_tag').value.trim().toLowerCase().replace(/[,;\s]+/g, '-'); if (!tg) { toast('Type a tag'); return; }
+    selApply(function(t){ var parts = String(t.tags || '').split(/[,;]+|\s+/).map(function(x){ return x.trim(); }).filter(Boolean), has = tagsOf(t).indexOf(tg) >= 0;
+      if (k === 'tagadd') return has ? null : { tags: parts.concat([tg]).join(', ') };
+      return has ? { tags: parts.filter(function(x){ return x.toLowerCase() !== tg; }).join(', ') } : null; }, (k === 'tagadd' ? 'Tagged N' : 'Untagged N')); return; }
+  if (k === 'done') { selApply(function(){ return { status: 'done' }; }, 'Done \u2713 N'); return; }
+  if (k === 'drop') { selApply(function(){ return { status: 'dropped' }; }, 'Dropped N'); return; }
+}
+
 function render(){
   document.querySelectorAll('nav button').forEach(function(b){ b.classList.toggle('on', b.dataset.v === view); });
   $('#sbtn').classList.toggle('on', view === 'search');
   showSync();
+  if (SEL && !((view === 'tasks' || view === 'today' || view === 'plan') && planTab !== 'backlog')) { SEL = null; selPanel = ''; selBar(); }
   ({ tasks: function(){ if (planTab === 'backlog' && !D.tasks.some(function(t){ return t.status === 'backlog'; })) planTab = 'plan'; ({ today: renderToday, plan: renderPlan, backlog: renderBacklog, day: renderDay })[planTab](); }, library: renderLibrary,
      today: renderToday, plan: renderPlan,
      backlog: renderBacklog, queue: renderQueue, search: renderSearch, progress: renderProgress })[view]();
@@ -333,7 +422,7 @@ function renderToday(){
   var doneToday = D.tasks.filter(function(t){ return t.status === 'done' && t.completed === D.today; }).length +
     D.log.filter(function(e){ return e.date === D.today && /^Done: /.test(e.text); }).length;
   if (doneToday) html += '<h2>Done today <span class="n">' + doneToday + '</span></h2>';
-  $('#main').innerHTML = html; wire(); wireFilters(); wirePlanSeg(); wireReorder();
+  $('#main').innerHTML = html; wire(); wireFilters(); wirePlanSeg(); wireReorder(); selWire();
 }
 
 function groupByArea(list, opts){
@@ -346,11 +435,12 @@ function groupByArea(list, opts){
 var planTab = 'today';
 function planSeg(){ var hasB = D.tasks.some(function(t){ return t.status === 'backlog'; }); if (!hasB && planTab === 'backlog') planTab = 'plan';
   return '<div class="seg" style="margin-top:8px">' + [['today','Today'],['plan','Plan']].concat(hasB ? [['backlog','Backlog']] : []).map(function(p){
-  return '<button data-pt="' + p[0] + '" class="' + (planTab === p[0] || (planTab === 'day' && p[0] === 'plan') ? 'on' : '') + '">' + p[1] + '</button>'; }).join('') + '</div>' + addBtn('task', '+ Task'); }
-function wirePlanSeg(){ document.querySelectorAll('[data-pt]').forEach(function(b){ b.onclick = function(){ planTab = b.dataset.pt; reorderDay = null; render(); window.scrollTo(0, 0); }; }); }
+  return '<button data-pt="' + p[0] + '" class="' + (planTab === p[0] || (planTab === 'day' && p[0] === 'plan') ? 'on' : '') + '">' + p[1] + '</button>'; }).join('') + '</div>' + (planTab === 'backlog' ? addBtn('task', '+ Task') : '<div style="display:flex;gap:8px">' + addBtn('task', '+ Task') + '<button class="btn' + (SEL ? ' gold' : '') + '" id="selbtn" style="margin:8px 0;flex:none;padding:0 18px">' + (SEL ? 'Cancel' : 'Select') + '</button></div>'); }
+function wirePlanSeg(){ var sb = $('#selbtn'); if (sb) sb.onclick = function(){ SEL = SEL ? null : {}; selPanel = ''; reorderDay = null; render(); }; document.querySelectorAll('[data-pt]').forEach(function(b){ b.onclick = function(){ planTab = b.dataset.pt; reorderDay = null; render(); window.scrollTo(0, 0); }; }); }
 
 var reorderDay = null;
 function roButton(day, n){
+  if (SEL) return '';
   if (n < 2 && reorderDay !== day) return '';
   return '<button class="mini' + (reorderDay === day ? ' on' : '') + '" data-ro="' + day + '">' + (reorderDay === day ? 'Done' : 'Reorder') + '</button>';
 }
@@ -396,6 +486,7 @@ function renderPlan(){
   $('#main').innerHTML = html; wire(); wireDrag(); wireFilters(); wirePlanSeg(); wireReorder();
   document.querySelectorAll('[data-open]').forEach(function(h){ h.onclick = function(ev){ if (ev.target.closest('[data-ro]')) return;
     var d = h.dataset.open; if (d === D.today) { planTab = 'today'; } else { dayView = d; planTab = 'day'; } reorderDay = null; render(); window.scrollTo(0, 0); }; });
+  selWire();
 }
 
 var dayView = null, AGD = {}, agdBusy = {};
@@ -431,6 +522,7 @@ function renderDay(){
   $('#dayback').onclick = function(){ planTab = 'plan'; reorderDay = null; render(); };
   $('#dayprev').onclick = function(){ var p = addDays(d, -1); reorderDay = null; if (p <= D.today) { planTab = 'today'; } else { dayView = p; } render(); window.scrollTo(0, 0); };
   $('#daynext').onclick = function(){ dayView = addDays(d, 1); reorderDay = null; render(); window.scrollTo(0, 0); };
+  selWire();
 }
 
 function renderBacklog(){
@@ -988,6 +1080,7 @@ function wire(){
   document.querySelectorAll('.task').forEach(function(el){
     var wp = el.querySelector('.whenpick'); if (wp) wp.onchange = function(){ if (wp.value) planTo(el.dataset.id, wp.value); };
     el.onclick = function(ev){
+      if (SEL && el.dataset.id) { ev.stopPropagation(); var sid = el.dataset.id; if (SEL[sid]) delete SEL[sid]; else SEL[sid] = true; selMark(el); selBar(); return; }
       var a = ev.target.dataset.a, id = el.dataset.id, row = el.dataset.row;
       if (ev.target.dataset.when === 'pick') { ev.stopPropagation(); var pk = el.querySelector('.whenpick'); pk.style.display = 'block'; if (pk.showPicker) try { pk.showPicker(); } catch(e){} pk.focus(); return; }
       if (ev.target.dataset.when) { ev.stopPropagation(); planTo(id, ev.target.dataset.when); return; }
