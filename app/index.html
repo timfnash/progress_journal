@@ -108,6 +108,8 @@
   .fchip[data-fk="a"][data-fv=""]::before { background:var(--card); box-shadow:inset 0 0 0 1px var(--stone); }
   .fsort { width:auto; margin-left:auto; padding:5px 28px 5px 12px; -webkit-appearance:none; appearance:none; background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239aa0a6' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 11px center; color:var(--quiet); border:1px solid var(--line) !important; border-radius:16px; box-shadow:none; font:500 16px Jost, sans-serif; zoom:.8125; }
   .fsort + .fsort { margin-left:0; }
+  .fsel { padding:5px 14px; background:transparent; color:var(--quiet); border:1px solid var(--line); border-radius:16px; font:500 16px Jost, sans-serif; zoom:.8125; cursor:pointer; }
+  .fsel.on { background:var(--gold); border-color:var(--gold); color:var(--cream); }
   .fsort:focus { outline:none; border-color:var(--green) !important; }
   select:focus, input:focus, textarea:focus, button:focus { outline-color:var(--green); }
   .more { background:none; border:0; color:var(--gold); font:500 13px Jost, sans-serif; padding:10px 2px 0; cursor:pointer; }
@@ -291,7 +293,7 @@ function atPass(st, x){ if (st.areas.length && st.areas.indexOf(x.area || '') < 
 function filterBar(pool){
   return atBar(F, pool, 'f', '<select class="fsort" id="fsort">' + [['manual','Manual'],['plan','Date'],['due','Due'],['created','Created']].map(function(o){
     return '<option value="' + o[0] + '"' + (F.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
-    '<select class="fsort" id="fgroup"><option value="">All areas together</option><option value="1"' + (F.group ? ' selected' : '') + '>Grouped by area</option></select>');
+    '<select class="fsort" id="fgroup"><option value="">All areas together</option><option value="1"' + (F.group ? ' selected' : '') + '>Grouped by area</option></select>' + (planTab === 'backlog' ? '' : selButton(1)));
 }
 function wireFilters(){
   atWire(F, 'f', function(){ saveF(); render(); });
@@ -319,6 +321,7 @@ function minToHm(m){ m = ((m % 1440) + 1440) % 1440; return ('0' + Math.floor(m 
 function selDateChips(k){ return '<div class="chips">' + [['Today', D.today], ['Tomorrow', addDays(D.today, 1)], ['Next week', addDays(D.today, 7)]].map(function(x){
   return '<button type="button" class="fchip" data-sd="' + x[1] + '">' + x[0] + '</button>'; }).join('') + '<button type="button" class="fchip" data-sd="pick">Pick</button><button type="button" class="fchip" data-sd="">\u2715 Clear</button></div>' +
   '<input type="date" id="sb_date" style="display:none;margin-top:6px;font-size:16px">'; }
+function shownIds(){ var s = {}; document.querySelectorAll('#main .task').forEach(function(el){ if (el.dataset.id) s[el.dataset.id] = 1; }); return Object.keys(s); }
 function selBar(){
   var bar = $('#selbar');
   if (!SEL) { if (bar) bar.remove(); document.body.style.paddingBottom = ''; return; }
@@ -326,7 +329,7 @@ function selBar(){
   var n = selIds().length, dis = n ? '' : ' disabled';
   var acts = [['do','Do'],['due','Due'],['time','Time'],['area','Area'],['tag','Tag'],['done','Done'],['drop','Drop']];
   var h = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="flex:1;color:var(--gold)">' + (n ? n + ' selected' : 'Tick tasks or tap a heading') + '</b>' +
-    (n ? '<button type="button" class="fchip" data-sb="none">Untick all</button>' : '') + '<button type="button" class="fchip" data-sb="x" aria-label="Finish selecting">\u2715</button></div>' +
+    (n < shownIds().length ? '<button type="button" class="fchip" data-sb="all">Tick all shown</button>' : '') + (n ? '<button type="button" class="fchip" data-sb="none">Untick all</button>' : '') + '<button type="button" class="fchip" data-sb="x" aria-label="Finish selecting">\u2715</button></div>' +
     '<div class="sbacts">' + acts.map(function(a){ return '<button type="button" class="fchip' + (selPanel === a[0] ? ' on' : '') + '" data-sp="' + a[0] + '"' + dis + '>' + a[1] + '</button>'; }).join('') + '</div>';
   var p = n ? selPanel : '';
   if (p === 'do' || p === 'due') h += '<div class="sbp"><div class="k">' + (p === 'do' ? 'Do on' : 'Due') + '</div>' + selDateChips(p) + '</div>';
@@ -364,6 +367,7 @@ function selClick(ev){
   if (b.dataset.sa !== undefined) { var a = b.dataset.sa; selApply(function(){ return { area: a }; }, a ? 'Moved N to ' + shortArea(a) : 'Cleared area on N'); return; }
   var k = b.dataset.sb;
   if (k === 'x') { SEL = null; selPanel = ''; render(); return; }
+  if (k === 'all') { shownIds().forEach(function(id){ SEL[id] = true; }); document.querySelectorAll('#main .task').forEach(selMark); selBar(); return; }
   if (k === 'none') { SEL = {}; document.querySelectorAll('#main .task').forEach(selMark); selBar(); return; }
   if (k === 'time') { var st = $('#sb_start').value; if (!st) { toast('Pick a start time'); return; }
     var fixed = +$('#sb_mins').value || 0, b2b = $('#sb_b2b') ? $('#sb_b2b').checked : false, cur = hmToMin(st);
@@ -420,7 +424,7 @@ function renderToday(){
   var roT = reorderDay === D.today;
   var timedT = today.filter(function(t){ return t.start; }).sort(byStart); today = today.filter(function(t){ return !t.start; });
   if (timedT.length) html += '<h2>Time allocated <span class="n">' + timedT.length + '</span></h2>' + timedT.map(function(t){ return taskHtml(t, {}); }).join('');
-  html += '<h2>' + (timedT.length ? 'Other tasks' : 'Today') + ' <span class="n">' + today.length + '</span>' + roButton(D.today, today.length) + selButton(today.length + timedT.length + carried.length + overdue.length + proposed.length) + '</h2>' +
+  html += '<h2>' + (timedT.length ? 'Other tasks' : 'Today') + ' <span class="n">' + today.length + '</span>' + roButton(D.today, today.length) + '</h2>' +
     (today.length ? today.map(function(t){ return taskHtml(t, {reorder: roT}); }).join('')
       : '<div class="empty">' + (timedT.length ? 'None.' : 'Nothing planned. Put tasks on today from Plan, or with Do on in a task.') + '</div>');
   if (carried.length) html += '<h2>Carried over <span class="n">' + carried.length + '</span></h2>' + carried.map(function(t){ return taskHtml(t, {showArea:true}); }).join('');
@@ -452,7 +456,7 @@ function roButton(day, n){
 }
 function selButton(n){
   if (reorderDay !== null || (!n && !SEL)) return '';
-  return '<button type="button" class="mini' + (SEL ? ' on' : '') + '" id="selbtn">' + (SEL ? 'Done' : 'Select') + '</button>';
+  return '<button type="button" class="fsel' + (SEL ? ' on' : '') + '" id="selbtn">' + (SEL ? 'Done' : 'Select') + '</button>';
 }
 function wireReorder(){
   document.querySelectorAll('[data-ro]').forEach(function(b){ b.onclick = function(ev){ ev.stopPropagation();
@@ -484,7 +488,7 @@ function renderPlan(){
     var d = addDays(D.today, i);
     var list = a.filter(function(t){ return dayOf(t) === d; }).sort(srt);
     html += '<div class="day' + (i === 0 ? ' today' : '') + (list.length ? '' : ' empty-day') + '" data-day="' + d + '"><h3 data-open="' + d + '" title="Open this day">' + (i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : esc(nice(d))) +
-      ' <small>' + list.length + '</small>' + roButton(d, list.length) + (i === 0 ? selButton(a.length) : '') + '</h3>' + list.map(function(t){ return taskHtml(t, {showArea:true, reorder: reorderDay === d}); }).join('') + '</div>';
+      ' <small>' + list.length + '</small>' + roButton(d, list.length) + '</h3>' + list.map(function(t){ return taskHtml(t, {showArea:true, reorder: reorderDay === d}); }).join('') + '</div>';
   }
   html += '</div></div>';
   var later = a.filter(function(t){ var x = dayOf(t); return x && x > addDays(D.today, nDays - 1); }).sort(function(x, y){ return dayOf(x).localeCompare(dayOf(y)); });
@@ -526,7 +530,7 @@ function renderDay(){
     '<button class="btn" style="min-width:40px;min-height:40px" id="dayprev" aria-label="Previous day">\u2039</button><button class="btn" style="min-width:40px;min-height:40px" id="daynext" aria-label="Next day">\u203a</button>' +
     '<span style="color:var(--green);font-weight:600;font-size:17px">' + esc(label) + '</span></div>' +
     dayAgendaHtml(d) + filterBar(pool) + (timedD.length ? '<h2>Time allocated <span class="n">' + timedD.length + '</span></h2>' + timedD.map(function(t){ return taskHtml(t, {showArea:true}); }).join('') : '') +
-    '<h2>' + (timedD.length ? 'Other tasks' : esc(label)) + ' <span class="n">' + list.length + '</span>' + roButton(d, list.length) + selButton(list.length + timedD.length) + '</h2>' +
+    '<h2>' + (timedD.length ? 'Other tasks' : esc(label)) + ' <span class="n">' + list.length + '</span>' + roButton(d, list.length) + '</h2>' +
     (list.length ? list.map(function(t){ return taskHtml(t, {showArea:true, reorder: ro}); }).join('') : '<div class="empty">' + (timedD.length ? 'None.' : 'Nothing planned for this day.') + '</div>');
   $('#main').innerHTML = html; wire(); wireFilters(); wirePlanSeg(); wireReorder();
   $('#dayback').onclick = function(){ planTab = 'plan'; reorderDay = null; render(); };
