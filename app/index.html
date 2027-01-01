@@ -120,6 +120,8 @@
   a.task, a.task:visited { color:inherit; text-decoration:none; }
   .search { margin:8px 0 2px; }
   .tick.sel { display:flex; align-items:center; justify-content:center; border-radius:6px; color:transparent; font-size:13px; line-height:1; }
+  #main.lsel .btns, #main.lsel .task > .tick:not(.sel) { display:none; }
+  #main.lsel .meta a { pointer-events:none; }
   .tick.sel.on { background:var(--gold); border-color:var(--gold); color:var(--cream); }
   .task.picked { border-color:var(--gold); }
   #selbar { position:fixed; left:0; right:0; bottom:calc(41px + env(safe-area-inset-bottom)); z-index:7; background:var(--card); border-top:1px solid var(--gold); padding:10px 12px 12px; max-width:720px; margin:0 auto; }
@@ -155,7 +157,7 @@ function nice(s){ if (!s) return ''; var p = s.split('-'); var d = new Date(+p[0
   if (D && D.today && +p[0] !== +D.today.slice(0, 4)) { o = { day:'numeric', month:'short', year:'numeric' }; }
   return d.toLocaleDateString('en-GB', o); }
 function toast(t){ var e = $('#toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(function(){ e.style.display = 'none'; }, 1800); }
-var WRITES = { bulkUpdate:1, setLogStar:1, setTaskStar:1, startQueue:1, saveTask:1, setStatus:1, completeTask:1, planDay:1, addLog:1, addQueue:1, setQueueStatus:1, addNote:1, updateLog:1, setLogStatus:1, setQueueOrder:1, updateQueue:1 };
+var WRITES = { bulkUpdate:1, bulkLibrary:1, setLogStar:1, setTaskStar:1, startQueue:1, saveTask:1, setStatus:1, completeTask:1, planDay:1, addLog:1, addQueue:1, setQueueStatus:1, addNote:1, updateLog:1, setLogStatus:1, setQueueOrder:1, updateQueue:1 };
 var OUT = (function(){ try { return JSON.parse(localStorage.getItem('jo')) || []; } catch(e){ return []; } })(), flushing = false;
 function saveOut(){ try { localStorage.setItem('jo', JSON.stringify(OUT)); } catch(e){} showSync(); }
 var STALE = false;
@@ -385,6 +387,7 @@ function render(){
   document.querySelectorAll('nav button').forEach(function(b){ b.classList.toggle('on', b.dataset.v === view); });
   $('#sbtn').classList.toggle('on', view === 'search');
   showSync();
+  if (LS && view !== 'library') lsEnd();
   if (SEL && !((view === 'tasks' || view === 'today' || view === 'plan') && planTab !== 'backlog')) { SEL = null; selPanel = ''; selBar(); }
   ({ tasks: function(){ if (planTab === 'backlog' && !D.tasks.some(function(t){ return t.status === 'backlog'; })) planTab = 'plan'; ({ today: renderToday, plan: renderPlan, backlog: renderBacklog, day: renderDay })[planTab](); }, library: renderLibrary,
      today: renderToday, plan: renderPlan,
@@ -590,15 +593,15 @@ function renderQueue(){
     old: function(a, b){ return (a.added || '').localeCompare(b.added || '') || a.title.localeCompare(b.title); },
     title: function(a, b){ return a.title.localeCompare(b.title); },
     kind: function(a, b){ return (a.kind || '').localeCompare(b.kind || '') || a.title.localeCompare(b.title); }, manual: qManual }[QF.sort] || qManual;
-  if (qReorder && QF.sort !== 'manual') qReorder = false;
+  if (qReorder && (QF.sort !== 'manual' || LS)) qReorder = false;
   items.sort(QF.group ? byArea(srt) : srt);
   var opt = function(list, cur){ return list.map(function(o){ return '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join(''); };
   var html = '<div class="fbar">' + [['read','Read'],['watch','Watch'],['listen','Listen']].map(function(m){
       return '<button class="fchip' + (QF.modes.indexOf(m[0]) >= 0 ? ' on' : '') + '" data-qm="' + m[0] + '">' + MODE_ICON[m[0]] + ' ' + m[1] + '</button>'; }).join('') +
     '</div>' +
-    atBar(QF, D.queue.filter(qActive), 'q', '<select class="fsort" id="qsort">' + opt([['manual','Manual'],['new','Newest first'],['old','Oldest first'],['title','Title']], QF.sort) + '</select>' + groupSel('qgroup', QF.group));
+    atBar(QF, D.queue.filter(qActive), 'q', '<select class="fsort" id="qsort">' + opt([['manual','Manual'],['new','Newest first'],['old','Oldest first'],['title','Title']], QF.sort) + '</select>' + groupSel('qgroup', QF.group) + lsButton());
   if (QF.modes.length && !QF.areas.length && !QF.tags.length) html += '<div class="fbar"><button class="more" id="qclear" style="padding:0 2px">Clear filters</button></div>';
-  html += '<h2>Queue <span class="n">' + items.length + '</span>' + (items.length > 1 ?
+  html += '<h2>Queue <span class="n">' + items.length + '</span>' + (items.length > 1 && !LS ?
     '<button class="mini' + (qReorder ? ' on' : '') + '" id="qro">' + (qReorder ? 'Done' : 'Reorder') + '</button>' : '') + '</h2>';
   html += groupWrap(items, function(q){
     var s = q.status || 'want', meta = ['<span>' + MODE_ICON[modeOf(q.kind)] + ' ' + modeOf(q.kind) + '</span>'];
@@ -647,6 +650,7 @@ function renderQueue(){
     if (st === 'finished' && q.status !== 'finished') finLocal(q);
     q.status = st; q.finished = st === 'finished' ? D.today : '';
     call('setQueueStatus', row, st); toast(st === 'finished' ? 'Finished \u2713' : st === 'dropped' ? 'Dropped' : st === 'started' ? 'Started' : 'Back in the queue'); renderQueue(); }; });
+  lsWire('queue');
 }
 
 function readB64(blob){ return new Promise(function(ok, bad){ var r = new FileReader(); r.onload = function(){ ok(String(r.result).split(',')[1]); }; r.onerror = function(){ bad(new Error('Could not read the file')); }; r.readAsDataURL(blob); }); }
@@ -776,7 +780,83 @@ function libSeg(){ return '<div class="seg" style="margin-top:8px">' + [['queue'
   return '<button data-lib="' + l[0] + '" class="' + (libTab === l[0] ? 'on' : '') + '">' + l[1] + '</button>'; }).join('') + '</div>' + addBtn({ queue: 'queue', docs: 'note', thoughts: 'thought' }[libTab], { queue: '+ To queue', docs: '+ Draft', thoughts: '+ Thought' }[libTab]); }
 function addBtn(k, label){ return '<button class="btn" data-add="' + k + '" style="margin:8px 0;width:100%">' + label + '</button>'; }
 document.addEventListener('click', function(ev){ var b = ev.target.closest && ev.target.closest('[data-add]'); if (b) openAdd(b.dataset.add); });
-function wireLib(){ document.querySelectorAll('[data-lib]').forEach(function(b){ b.onclick = function(){ libTab = b.dataset.lib; store('jl', libTab); renderLibrary(); window.scrollTo(0, 0); }; }); }
+function wireLib(){ document.querySelectorAll('[data-lib]').forEach(function(b){ b.onclick = function(){ if (LS) lsEnd(); libTab = b.dataset.lib; store('jl', libTab); renderLibrary(); window.scrollTo(0, 0); }; }); }
+var LS = null, lsPanel = '', lsKind = '';
+function lsButton(){ return '<button type="button" class="fsel' + (LS ? ' on' : '') + '" id="lselbtn">' + (LS ? 'Done' : 'Select') + '</button>'; }
+function lsItems(){ return lsKind === 'queue' ? D.queue : lsKind === 'thoughts' ? (TH || []) : (NOTES || []); }
+function lsKey(x){ return lsKind === 'docs' ? String(x.id) : String(x.row); }
+function lsFind(k){ return lsItems().filter(function(x){ return lsKey(x) === k; })[0]; }
+function lsShown(){ var s = {}; document.querySelectorAll('#main [data-lk]').forEach(function(el){ s[el.dataset.lk] = 1; }); return Object.keys(s); }
+function lsIds(){ var out = []; document.querySelectorAll('#main [data-lk]').forEach(function(el){ if (LS[el.dataset.lk] && out.indexOf(el.dataset.lk) < 0) out.push(el.dataset.lk); }); return out; }
+function lsMark(el){ var on = !!LS[el.dataset.lk]; el.classList.toggle('picked', on); var k = el.querySelector('.tick.sel'); if (k) k.classList.toggle('on', on); }
+function lsEnd(){ LS = null; lsPanel = ''; var bar = $('#selbar'); if (bar) bar.remove(); document.body.style.paddingBottom = ''; var m = $('#main'); if (m) m.classList.remove('lsel'); }
+function lsWire(kind){
+  lsKind = kind;
+  var b = $('#lselbtn'); if (b) b.onclick = function(ev){ ev.stopPropagation(); if (LS) lsEnd(); else { LS = {}; lsPanel = ''; } renderLibrary(); };
+  var main = $('#main');
+  var attr = { queue: 'data-qrow', thoughts: 'data-trow', docs: 'data-nid' }[kind];
+  main.querySelectorAll('[' + attr + ']').forEach(function(el){ el.setAttribute('data-lk', el.getAttribute(attr)); });
+  if (!LS) { main.classList.remove('lsel'); return; }
+  main.classList.add('lsel');
+  main.querySelectorAll('[data-lk]').forEach(function(el){
+    if (!el.querySelector('.tick.sel')) el.insertAdjacentHTML('afterbegin', '<span class="tick sel">\u2713</span>');
+    lsMark(el);
+    el.onclick = function(ev){ ev.preventDefault(); ev.stopPropagation(); var k = el.dataset.lk; if (LS[k]) delete LS[k]; else LS[k] = true; lsMark(el); lsBar(); };
+  });
+  main.querySelectorAll('h2').forEach(function(h){ var box = h.parentNode, els = [].slice.call(box.querySelectorAll('[data-lk]'));
+    if (!els.length) return; h.style.cursor = 'pointer'; h.onclick = function(){ var all = els.every(function(e){ return LS[e.dataset.lk]; });
+      els.forEach(function(e){ if (all) delete LS[e.dataset.lk]; else LS[e.dataset.lk] = true; lsMark(e); }); lsBar(); }; });
+  lsBar();
+}
+function lsBar(){
+  var bar = $('#selbar');
+  if (!LS) { if (bar) bar.remove(); return; }
+  if (!bar) { bar = document.createElement('div'); bar.id = 'selbar'; document.body.appendChild(bar); }
+  var n = lsIds().length, dis = n ? '' : ' disabled', word = { queue: 'items', thoughts: 'thoughts', docs: 'drafts' }[lsKind];
+  var acts = [['area','Area'],['tag','Tag']].concat(lsKind === 'queue' ? [['kind','Type'],['fin','Finished'],['drop','Drop']] : lsKind === 'thoughts' ? [['type','Kind'],['priv','Private'],['drop','Drop']] : []);
+  var h = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="flex:1;color:var(--gold)">' + (n ? n + ' selected' : 'Tick ' + word + ' or tap a heading') + '</b>' +
+    (n < lsShown().length ? '<button type="button" class="fchip" data-lb="all">Tick all shown</button>' : '') + (n ? '<button type="button" class="fchip" data-lb="none">Untick all</button>' : '') + '<button type="button" class="fchip" data-lb="x" aria-label="Finish selecting">\u2715</button></div>' +
+    '<div class="sbacts">' + acts.map(function(a){ return '<button type="button" class="fchip' + (lsPanel === a[0] ? ' on' : '') + '" data-lp="' + a[0] + '"' + dis + '>' + a[1] + '</button>'; }).join('') + '</div>';
+  var p = n ? lsPanel : '';
+  if (p === 'area') h += '<div class="sbp"><div class="chips">' + D.areas.map(function(a){ return '<button type="button" class="fchip" data-la="' + esc(a) + '" style="--c:' + areaColor(a) + '">' + esc(shortArea(a)) + '</button>'; }).join('') + '<button type="button" class="fchip" data-la="">None</button></div></div>';
+  if (p === 'tag') h += '<div class="sbp"><input id="sb_tag" list="sb_tags" placeholder="Tag" autocapitalize="off" style="font-size:16px"><datalist id="sb_tags">' + knownTags().map(function(t){ return '<option value="' + esc(t) + '">'; }).join('') + '</datalist>' +
+    '<div class="chips"><button type="button" class="btn gold" data-lb="tagadd">Add to all</button><button type="button" class="fchip" data-lb="tagdel">Remove from all</button></div></div>';
+  if (p === 'kind') h += '<div class="sbp"><div class="chips">' + [['read','Read'],['watch','Watch'],['listen','Listen']].map(function(m){ return '<button type="button" class="fchip" data-lv="kind:' + m[0] + '">' + MODE_ICON[m[0]] + ' ' + m[1] + '</button>'; }).join('') + '</div></div>';
+  if (p === 'type') h += '<div class="sbp"><div class="chips">' + [['thought','Thought'],['plan','Plan'],['learning','Learning']].map(function(m){ return '<button type="button" class="fchip" data-lv="type:' + m[0] + '">' + m[1] + '</button>'; }).join('') + '</div></div>';
+  if (p === 'priv') h += '<div class="sbp"><div class="chips"><button type="button" class="fchip" data-lv="private:1">\ud83d\udd12 Make private</button><button type="button" class="fchip" data-lv="private:0">Not private</button></div></div>';
+  if (p === 'fin' || p === 'drop') h += '<div class="sbp"><div class="chips"><button type="button" class="btn gold" data-lb="' + p + '">' + (p === 'fin' ? 'Mark ' + n + ' finished' : 'Drop ' + n) + '</button><button type="button" class="fchip" data-lp="' + p + '">Cancel</button></div></div>';
+  bar.innerHTML = h;
+  document.body.style.paddingBottom = (bar.offsetHeight + 60) + 'px';
+  bar.onclick = lsClick;
+}
+function lsApply(fn, msg){
+  var items = [];
+  lsIds().forEach(function(k){ var x = lsFind(k); if (!x) return; var it = fn(x); if (!it) return;
+    ['area', 'tags', 'kind', 'type', 'private'].forEach(function(f){ if (f in it) x[f] = it[f]; });
+    if (it.status) { x.status = it.status; if (it.status === 'finished') { finLocal(x); x.finished = D.today; } }
+    it[lsKind === 'docs' ? 'id' : 'row'] = lsKind === 'docs' ? k : +k; items.push(it); });
+  if (!items.length) { toast('Nothing to change'); return; }
+  call('bulkLibrary', lsKind, items);
+  if (items.some(function(it){ return it.status; })) { LS = {}; if (lsKind === 'thoughts') TH = TH.filter(function(e){ return e.status !== 'dropped'; }); }
+  lsPanel = ''; toast(msg.replace('N', items.length)); renderLibrary();
+}
+function lsClick(ev){
+  var b = ev.target.closest('button'); if (!b || b.disabled) return;
+  if (b.dataset.lp) { lsPanel = lsPanel === b.dataset.lp ? '' : b.dataset.lp; lsBar(); return; }
+  if (b.dataset.la !== undefined) { var a = b.dataset.la; lsApply(function(){ return { area: a }; }, a ? 'Moved N to ' + shortArea(a) : 'Cleared area on N'); return; }
+  if (b.dataset.lv) { var kv = b.dataset.lv.split(':'), f = kv[0], v = f === 'private' ? kv[1] === '1' : kv[1];
+    lsApply(function(){ var o = {}; o[f] = v; return o; }, f === 'private' ? (v ? 'Made N private' : 'N no longer private') : 'Changed N'); return; }
+  var k = b.dataset.lb;
+  if (k === 'x') { lsEnd(); renderLibrary(); return; }
+  if (k === 'all') { lsShown().forEach(function(id){ LS[id] = true; }); document.querySelectorAll('#main [data-lk]').forEach(lsMark); lsBar(); return; }
+  if (k === 'none') { LS = {}; document.querySelectorAll('#main [data-lk]').forEach(lsMark); lsBar(); return; }
+  if (k === 'tagadd' || k === 'tagdel') { var tg = $('#sb_tag').value.trim().toLowerCase().replace(/[,;\s]+/g, '-'); if (!tg) { toast('Type a tag'); return; }
+    lsApply(function(x){ var parts = String(x.tags || '').split(/[,;]+|\s+/).map(function(s){ return s.trim(); }).filter(Boolean), has = tagsOf(x).indexOf(tg) >= 0;
+      if (k === 'tagadd') return has ? null : { tags: parts.concat([tg]).join(', ') };
+      return has ? { tags: parts.filter(function(s){ return s.toLowerCase() !== tg; }).join(', ') } : null; }, k === 'tagadd' ? 'Tagged N' : 'Untagged N'); return; }
+  if (k === 'fin') { lsApply(function(x){ return (x.status || 'want') === 'finished' ? null : { status: 'finished' }; }, 'Finished \u2713 N'); return; }
+  if (k === 'drop') { lsApply(function(){ return { status: 'dropped' }; }, 'Dropped N'); return; }
+}
 function renderLibrary(){ ({ queue: renderQueue, thoughts: renderThoughts, docs: renderNotes })[libTab](); }
 function chip(attr, val, label, on, color){ return '<button class="fchip' + (on ? ' on' : '') + '" ' + attr + '="' + esc(val) + '"' + (color ? ' style="--c:' + color + '"' : '') + '>' + label + '</button>'; }
 function toggleIn(list, x){ var i = list.indexOf(x); if (i < 0) list.push(x); else list.splice(i, 1); }
@@ -792,7 +872,7 @@ function renderThoughts(){
       function(){ if (view === 'library' && libTab === 'thoughts') { $('#main').innerHTML = libSeg() + '<div class="loading">Thoughts need a connection to load.</div>'; wireLib(); } });
     return;
   }
-  var html = libSeg() + atBar(TF, TH.filter(function(e){ return TTYPES.indexOf(e.type) >= 0; }), 't', sortSel('tsort', TF.sort) + groupSel('tgroup', TF.group)) +
+  var html = libSeg() + atBar(TF, TH.filter(function(e){ return TTYPES.indexOf(e.type) >= 0; }), 't', sortSel('tsort', TF.sort) + groupSel('tgroup', TF.group) + lsButton()) +
     '<input id="tq" class="search" type="search" placeholder="Search thoughts" value="' + esc(tQuery) + '"><div id="tres"></div>';
   $('#main').innerHTML = html; wireLib();
   atWire(TF, 't', function(){ saveTF(); renderThoughts(); });
@@ -820,6 +900,7 @@ function thoughtList(){
   }, TF.group) || '<div class="empty">Nothing here.</div>');
   document.querySelectorAll('[data-trow]').forEach(function(el){ el.onclick = function(ev){ if (ev.target.tagName === 'A') return;
     editThought(TH.filter(function(x){ return x.row === +el.dataset.trow; })[0]); }; });
+  lsWire('thoughts');
 }
 function editDoc(n){
   $('#panel').innerHTML = '<h2 style="margin-top:0">Draft</h2><div style="margin-bottom:8px"><a href="' + esc(n.url) + '" target="_blank">' + esc(n.name) + ' \u2197</a></div>' +
@@ -884,7 +965,7 @@ function renderNotes(){
       function(){ if (view === 'library' && libTab === 'docs') { $('#main').innerHTML = libSeg() + '<div class="loading">Docs need a connection to load.</div>'; wireLib(); } });
     return;
   }
-  var html = libSeg() + atBar(NF, NOTES.filter(function(n){ return n.kind === 'draft'; }), 'n', '<select class="fsort" id="nsort">' + [['edited','Recently edited'],['new','Newest first'],['old','Oldest first'],['title','Title']].map(function(o){ return '<option value="' + o[0] + '"' + (NF.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' + groupSel('ngroup', NF.group)) +
+  var html = libSeg() + atBar(NF, NOTES.filter(function(n){ return n.kind === 'draft'; }), 'n', '<select class="fsort" id="nsort">' + [['edited','Recently edited'],['new','Newest first'],['old','Oldest first'],['title','Title']].map(function(o){ return '<option value="' + o[0] + '"' + (NF.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' + groupSel('ngroup', NF.group) + lsButton()) +
     '<input id="nq" class="search" type="search" placeholder="Search drafts" value="' + esc(nQuery) + '"><div id="nres"></div>';
   $('#main').innerHTML = html; wireLib();
   atWire(NF, 'n', function(){ saveNF(); renderNotes(); });
@@ -902,11 +983,12 @@ function noteList(){
     if (n.area) meta.push('<span>' + esc(shortArea(n.area)) + '</span>');
     if (n.tags) meta.push('<span class="chip">' + esc(n.tags) + '</span>');
     meta.push('<span>edited ' + esc(nice(n.updated)) + '</span>');
-    return '<a class="task" href="' + esc(n.url) + '" target="_blank" style="border-left-color:' + areaColor(n.area) + '"><div class="tbody"><div class="ttitle">' + esc(n.name.replace(/^(Source|Draft) \u2013 /, '')) +
+    return '<a class="task" data-nid="' + esc(n.id || '') + '" href="' + esc(n.url) + '" target="_blank" style="border-left-color:' + areaColor(n.area) + '"><div class="tbody"><div class="ttitle">' + esc(n.name.replace(/^(Source|Draft) \u2013 /, '')) +
       '</div><div class="meta">' + meta.join('') + '</div></div><div class="btns"><button class="mini" data-nedit="' + esc(n.id || '') + '" style="float:none">Edit</button></div></a>';
   }, NF.group) || '<div class="empty">' + (NOTES.some(function(n){ return n.kind === 'draft'; }) ? 'Nothing matches.' : 'No drafts yet.') + '</div>');
   document.querySelectorAll('[data-nedit]').forEach(function(b){ b.onclick = function(ev){ ev.preventDefault(); ev.stopPropagation();
     var n = NOTES.filter(function(x){ return x.id === b.dataset.nedit; })[0]; if (n) editDoc(n); }; });
+  lsWire('docs');
 }
 
 var progTab = 'days', progOff = 0, RV = {}, PF = (function(){ try { return JSON.parse(localStorage.getItem('jpf')) || null; } catch(e){ return null; } })() || { areas:[], tags:[] };
