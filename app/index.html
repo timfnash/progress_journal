@@ -230,7 +230,13 @@ function whenChips(){
 }
 function planTo(id, day){ dragId = id; dropOn(day); toast('Planned for ' + (day === D.today ? 'today' : day === addDays(D.today, 1) ? 'tomorrow' : nice(day))); }
 function endOf(t){ var p = String(t.start).split(':'), m = +p[0] * 60 + (+p[1] || 0) + (+t.mins || 30); m = m % 1440; return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + m % 60).slice(-2); }
+var DURS = (function(){ var a = []; for (var m = 5; m <= 120; m += 5) a.push(m); for (m = 135; m <= 240; m += 15) a.push(m); for (m = 270; m <= 480; m += 30) a.push(m); return a; })();
 function durLabel(m){ m = +m || 30; return m < 60 ? m + ' min' : (m % 60 ? Math.floor(m / 60) + 'h ' + m % 60 + 'm' : m / 60 + 'h'); }
+function linkShort(u){ var x = String(u).replace(/^https?:\/\//, '').replace(/^www\./, ''); return x.length > 42 ? x.slice(0, 40) + '\u2026' : x; }
+function linkEd(id, s){ var L = linkList(s); return '<div id="' + id + '_list">' + L.map(function(u){ return '<div class="lrow" style="display:flex;align-items:center;gap:8px;margin:0 0 6px"><a href="' + esc(u) + '" target="_blank" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(linkShort(u)) + ' \u2197</a><button type="button" class="fchip" data-lx title="Remove link">\u2715</button><input type="hidden" value="' + esc(u) + '"></div>'; }).join('') + '</div><textarea id="' + id + '" rows="1" placeholder="Add a link (one per line)"></textarea>'; }
+function linkEdWire(id){ var box = $('#' + id + '_list'); if (!box) return; box.onclick = function(ev){ var b = ev.target.closest('[data-lx]'); if (b) { ev.preventDefault(); b.parentNode.remove(); } }; }
+function linkEdAdd(id, url){ var box = $('#' + id + '_list'); if (!box) return; var d = document.createElement('div'); d.innerHTML = linkEd('x', url).replace(/<textarea[\s\S]*$/, ''); box.appendChild(d.firstChild.firstChild); }
+function linkEdVal(id){ var out = []; document.querySelectorAll('#' + id + '_list input[type=hidden]').forEach(function(i){ out.push(i.value); }); var t = $('#' + id); if (t) out = out.concat(linkList(t.value)); return out.filter(function(u, i){ return out.indexOf(u) === i; }).join(String.fromCharCode(10)); }
 function byStart(a, b){ return String(a.start).localeCompare(String(b.start)); }
 function recLabel(r){ var m = { 'every day': 'Daily', 'every week': 'Weekly', 'every month': 'Monthly', 'every year': 'Yearly' }; return m[String(r).trim().toLowerCase()] || r; }
 function sortTasks(a, b){ return (a.order || 999) - (b.order || 999) || (a.due || '9').localeCompare(b.due || '9') || a.title.localeCompare(b.title); }
@@ -727,19 +733,20 @@ function editEntry(e, after){
     '<textarea id="t_text" style="min-height:140px">' + esc(e.text) + '</textarea>' +
     '<select id="t_area"><option value="">No area</option>' + D.areas.map(function(a){ return '<option' + (a === e.area ? ' selected' : '') + '>' + esc(a) + '</option>'; }).join('') + '</select>' +
     '<input id="t_tags" value="' + esc(e.tags) + '">' +
-    qsec('link', 'Links', '<textarea id="t_link" rows="2" placeholder="One link per line">' + esc(e.links) + '</textarea>' + (linkList(e.links).length ? '<div style="margin-top:4px">' + linksA(e.links) + '</div>' : ''), !!e.links) + upBox() +
+    qsec('link', 'Links', linkEd('t_link', e.links), !!e.links) + upBox() +
     qsec('priv', 'Private', '<label class="check"><input type="checkbox" id="t_priv"' + (e.private ? ' checked' : '') + '> Private (agents skip it)</label>', !!e.private) +
     '<div class="row" style="margin-top:14px"><button class="btn solid" id="t_save">Save</button><button class="btn" id="t_del">Delete</button><button class="btn" id="t_close">Close</button></div>';
   $('#sheet').classList.add('open'); wireQsec();
   var ups = [];
+  linkEdWire('t_link');
   wireUpBox(function(){ return $('#t_text').value.trim().split(String.fromCharCode(10))[0].slice(0, 60); }, function(url){
-    if (true) { var tl = $('#t_link'); tl.value = tl.value.trim() ? tl.value.trim() + String.fromCharCode(10) + url : url; var bd = $('#panel [data-qbody="link"]'); if (bd && bd.style.display === 'none') $('#panel [data-qsec="link"]').click(); }
+    if (true) { linkEdAdd('t_link', url); var bd = $('#panel [data-qbody="link"]'); if (bd && bd.style.display === 'none') $('#panel [data-qsec="link"]').click(); }
     else ups.push(url); });
   $('#t_close').onclick = close;
   $('#t_save').onclick = function(){
     e.text = $('#t_text').value.trim(); if (!e.text) return toast('Write something first');
     e.area = $('#t_area').value; e.tags = $('#t_tags').value.trim();
-    e.links = [$('#t_link').value.trim()].concat(ups).filter(String).join(String.fromCharCode(10)); e.private = $('#t_priv').checked;
+    e.links = [linkEdVal('t_link')].concat(ups).filter(String).join(String.fromCharCode(10)); e.private = $('#t_priv').checked;
     call('updateLog', e.row, { text: e.text, type: e.type, area: e.area, tags: e.tags, links: e.links, private: e.private }).then(function(){ toast('Saved'); });
     close(); RV = {}; if (after) after(); };
   var armed = false;
@@ -1047,14 +1054,14 @@ function taskPanel(t){
       '<button type="button" class="fchip" id="t_pclr" title="Clear date" style="display:' + (t.planned ? 'inline-block' : 'none') + '">\u2715</button></div>' +
     '<input type="date" id="t_plan" value="' + esc(t.planned) + '" style="display:' + (picked ? 'block' : 'none') + ';margin-top:6px">' +
     sec('time', 'Time', t.start ? t.start + '\u2013' + endOf(t) : '', '<div style="display:flex;gap:8px;align-items:center"><input type="time" id="t_start" step="300" value="' + esc(t.start || '') + '" style="flex:1;min-width:0">' +
-      '<select id="t_mins" style="flex:1;min-width:0">' + [15,30,45,60,90,120,180].map(function(m){ return '<option value="' + m + '"' + ((+t.mins || 60) === m ? ' selected' : '') + '>' + durLabel(m) + '</option>'; }).join('') + '</select>' +
+      '<select id="t_mins" style="flex:1;min-width:0"><option value="">Length</option>' + DURS.map(function(m){ return '<option value="' + m + '"' + (t.start && (+t.mins || 60) === m ? ' selected' : '') + '>' + durLabel(m) + '</option>'; }).join('') + '</select>' +
       '<button type="button" class="fchip" id="t_tclr" title="Clear time">\u2715</button></div><div style="color:var(--quiet);font-size:13px;margin:4px 2px 0">Goes in your Journal calendar on its Do day.</div>') +
     sec('rec', 'Repeat', ({ 'every day': 'Daily', 'every week': 'Weekly', 'every month': 'Monthly' })[t.rec] || t.rec,
       '<div class="chips" id="t_recs">' + [['every day','Daily'],['every week','Weekly'],['every month','Monthly']].map(function(o){ return '<button type="button" class="fchip' + (t.rec === o[0] ? ' on' : '') + '" data-r="' + o[0] + '">' + o[1] + '</button>'; }).join('') +
       '<button type="button" class="fchip' + (t.rec && ['every day','every week','every month'].indexOf(t.rec) < 0 ? ' on' : '') + '" data-r="pick">Pick</button></div>' +
       '<input id="t_rec" value="' + esc(t.rec) + '" placeholder="e.g. every 2 weeks, every 3 months, every year" style="display:' + (t.rec && ['every day','every week','every month'].indexOf(t.rec) < 0 ? 'block' : 'none') + ';margin-top:6px">') +
     sec('due', 'Due', t.due ? nice(t.due) : '', '<div style="display:flex;gap:8px;align-items:center"><input type="date" id="t_due" value="' + esc(t.due) + '" style="flex:1;min-width:0"><button type="button" class="fchip" id="t_dclr" title="Clear due date">\u2715</button></div>') +
-    sec('links', 'Links', links.length ? links.length + ' link' + (links.length > 1 ? 's' : '') : '', '<textarea id="t_links" rows="2" placeholder="One link per line">' + esc(t.links) + '</textarea>' + links.map(function(l){ return '<div><a href="' + esc(l) + '" target="_blank">' + esc(l.slice(0, 60)) + '</a></div>'; }).join('')) +
+    sec('links', 'Links', links.length ? links.length + ' link' + (links.length > 1 ? 's' : '') : '', linkEd('t_links', t.links)) +
     sec('notes', 'Notes', t.notes ? t.notes.slice(0, 40) + (t.notes.length > 40 ? '\u2026' : '') : '', '<textarea id="t_notes">' + esc(t.notes) + '</textarea>') +
     (isNew ? '' : '<div class="meta" style="margin-top:8px"><span>added ' + esc(nice(t.created)) + '</span>' + (t.source ? '<span>' + esc(t.source) + '</span>' : '') + '</div>') +
     '<div class="row" style="margin-top:14px"><button class="btn solid" id="t_save">Save</button>' +
@@ -1073,7 +1080,9 @@ function taskPanel(t){
   plan.onchange = mark;
   $('#t_pclr').onclick = function(){ plan.value = ''; plan.style.display = 'none'; mark(); };
   $('#t_dclr').onclick = function(){ $('#t_due').value = ''; };
-  $('#t_tclr').onclick = function(){ $('#t_start').value = ''; };
+  $('#t_tclr').onclick = function(){ $('#t_start').value = ''; $('#t_mins').value = ''; };
+  $('#t_start').onchange = function(){ if (this.value && !$('#t_mins').value) $('#t_mins').value = '60'; };
+  linkEdWire('t_links');
   var rec = $('#t_rec');
   document.querySelectorAll('#t_recs [data-r]').forEach(function(b){ b.onclick = function(){
     document.querySelectorAll('#t_recs [data-r]').forEach(function(x){ if (x !== b) x.classList.remove('on'); });
@@ -1083,7 +1092,7 @@ function taskPanel(t){
   $('#t_close').onclick = close;
   $('#t_save').onclick = function(){
     var title = v('t_title'); if (!title) { toast('Add a task'); $('#t_title').focus(); return; }
-    t.title = title; t.area = $('#t_area').value; t.tags = $('#t_tags').value; if (t.planned !== plan.value) t.order = null; t.planned = plan.value; t.due = v('t_due'); t.rec = v('t_rec'); t.links = v('t_links'); t.notes = $('#t_notes').value; t.start = v('t_start'); t.mins = t.start ? +$('#t_mins').value : null;
+    t.title = title; t.area = $('#t_area').value; t.tags = $('#t_tags').value; if (t.planned !== plan.value) t.order = null; t.planned = plan.value; t.due = v('t_due'); t.rec = v('t_rec'); t.links = linkEdVal('t_links'); t.notes = $('#t_notes').value; t.start = v('t_start'); t.mins = t.start ? (+$('#t_mins').value || 60) : null;
     if (t.start && !t.planned) toast('Time kept. Give it a Do day to put it in the calendar.');
     if (isNew) { lastArea = t.area; store('ja', t.area); t.id = cid(); t.isNew = true;
       call('saveTask', t).then(function(){ t.created = D.today; t.source = 'app'; D.tasks.push(t); toast('Task added'); if (view === 'tasks') render(); });
