@@ -72,7 +72,8 @@
   .mini { float:right; background:none; border:1px solid #D9CFBD; color:var(--green); border-radius:12px; padding:1px 9px;
           font:500 11.5px Jost, sans-serif; text-transform:none; letter-spacing:0; cursor:pointer; }
   .mini.on { background:var(--gold); color:var(--cream); border-color:var(--gold); }
-  #selbtn { color:var(--gold); border-color:var(--gold); }
+  .mini + .mini { margin-right:6px; }
+  .fbar #selbtn { float:none; margin-left:6px; }
   .mv { min-width:38px; padding:6px 0; font-size:15px; }
   .empty { color:var(--quiet); font-size:13px; padding:6px 4px; }
   .group { margin-bottom:6px; }
@@ -289,7 +290,7 @@ function filterBar(pool){
   return atBar(F, pool, 'f', '<select class="fsort" id="fsort">' + [['manual','Manual'],['plan','Date'],['due','Due'],['created','Created']].map(function(o){
     return '<option value="' + o[0] + '"' + (F.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
     '<select class="fsort" id="fgroup"><option value="">All areas together</option><option value="1"' + (F.group ? ' selected' : '') + '>Grouped by area</option></select>' +
-    (planTab === 'backlog' ? '' : '<button type="button" class="mini' + (SEL ? ' on' : '') + '" id="selbtn" style="float:none;padding:5px 12px;font-size:13px;border-radius:14px">' + (SEL ? 'Done' : 'Select') + '</button>'));
+    (planTab === 'plan' ? selButton(1) : ''));
 }
 function wireFilters(){
   atWire(F, 'f', function(){ saveF(); render(); });
@@ -413,13 +414,12 @@ function renderToday(){
   var overdue = open.filter(function(t){ return !t.planned && t.due && t.due < D.today; }).sort(srt);
   var carried = open.filter(function(t){ return t.planned && t.planned < D.today; }).sort(srt);
   var today = open.filter(function(t){ return dayOf(t) === D.today; }).sort(srt);
-  var html = planSeg() + filterBar(pool);
+  var html = planSeg() + agendaHtml() + filterBar(pool);
   if (proposed.length) html += '<h2>Proposed <span class="n">' + proposed.length + '</span></h2>' + proposed.map(function(t){ return taskHtml(t, {showArea:true}); }).join('');
-  html += agendaHtml();
   var roT = reorderDay === D.today;
   var timedT = today.filter(function(t){ return t.start; }).sort(byStart); today = today.filter(function(t){ return !t.start; });
   if (timedT.length) html += '<h2>Time allocated <span class="n">' + timedT.length + '</span></h2>' + timedT.map(function(t){ return taskHtml(t, {}); }).join('');
-  html += '<h2>' + (timedT.length ? 'Other tasks' : 'Today') + ' <span class="n">' + today.length + '</span>' + roButton(D.today, today.length) + '</h2>' +
+  html += '<h2>' + (timedT.length ? 'Other tasks' : 'Today') + ' <span class="n">' + today.length + '</span>' + roButton(D.today, today.length) + selButton(today.length + timedT.length + carried.length + overdue.length + proposed.length) + '</h2>' +
     (today.length ? today.map(function(t){ return taskHtml(t, {reorder: roT}); }).join('')
       : '<div class="empty">' + (timedT.length ? 'None.' : 'Nothing planned. Put tasks on today from Plan, or with Do on in a task.') + '</div>');
   if (carried.length) html += '<h2>Carried over <span class="n">' + carried.length + '</span></h2>' + carried.map(function(t){ return taskHtml(t, {showArea:true}); }).join('');
@@ -448,6 +448,10 @@ function roButton(day, n){
   if (SEL) return '';
   if (n < 2 && reorderDay !== day) return '';
   return '<button class="mini' + (reorderDay === day ? ' on' : '') + '" data-ro="' + day + '">' + (reorderDay === day ? 'Done' : 'Reorder') + '</button>';
+}
+function selButton(n){
+  if (reorderDay !== null || (!n && !SEL)) return '';
+  return '<button type="button" class="mini' + (SEL ? ' on' : '') + '" id="selbtn">' + (SEL ? 'Done' : 'Select') + '</button>';
 }
 function wireReorder(){
   document.querySelectorAll('[data-ro]').forEach(function(b){ b.onclick = function(ev){ ev.stopPropagation();
@@ -516,12 +520,12 @@ function renderDay(){
   var list = pool.filter(pass).filter(function(t){ return t.status === 'open' && dayOf(t) === d; }).sort(sorter());
   var label = d === addDays(D.today, 1) ? 'Tomorrow' : nice(d), ro = reorderDay === d;
   var timedD = list.filter(function(t){ return t.start; }).sort(byStart); list = list.filter(function(t){ return !t.start; });
-  var html = planSeg() + filterBar(pool) +
+  var html = planSeg() +
     '<div style="display:flex;align-items:center;gap:8px;margin:12px 4px 0"><button class="btn" style="min-height:40px" id="dayback">\u2190 Plan</button>' +
     '<button class="btn" style="min-width:40px;min-height:40px" id="dayprev" aria-label="Previous day">\u2039</button><button class="btn" style="min-width:40px;min-height:40px" id="daynext" aria-label="Next day">\u203a</button>' +
     '<span style="color:var(--green);font-weight:600;font-size:17px">' + esc(label) + '</span></div>' +
-    dayAgendaHtml(d) + (timedD.length ? '<h2>Time allocated <span class="n">' + timedD.length + '</span></h2>' + timedD.map(function(t){ return taskHtml(t, {showArea:true}); }).join('') : '') +
-    '<h2>' + (timedD.length ? 'Other tasks' : esc(label)) + ' <span class="n">' + list.length + '</span>' + roButton(d, list.length) + '</h2>' +
+    dayAgendaHtml(d) + filterBar(pool) + (timedD.length ? '<h2>Time allocated <span class="n">' + timedD.length + '</span></h2>' + timedD.map(function(t){ return taskHtml(t, {showArea:true}); }).join('') : '') +
+    '<h2>' + (timedD.length ? 'Other tasks' : esc(label)) + ' <span class="n">' + list.length + '</span>' + roButton(d, list.length) + selButton(list.length + timedD.length) + '</h2>' +
     (list.length ? list.map(function(t){ return taskHtml(t, {showArea:true, reorder: ro}); }).join('') : '<div class="empty">' + (timedD.length ? 'None.' : 'Nothing planned for this day.') + '</div>');
   $('#main').innerHTML = html; wire(); wireFilters(); wirePlanSeg(); wireReorder();
   $('#dayback').onclick = function(){ planTab = 'plan'; reorderDay = null; render(); };
