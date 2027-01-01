@@ -74,7 +74,6 @@
           font:500 11.5px Jost, sans-serif; text-transform:none; letter-spacing:0; cursor:pointer; }
   .mini.on { background:var(--gold); color:var(--cream); border-color:var(--gold); }
   .mini + .mini { margin-right:6px; }
-  .fbar #selbtn { float:none; margin-left:6px; }
   .mv { min-width:38px; padding:6px 0; font-size:15px; }
   .empty { color:var(--quiet); font-size:13px; padding:6px 4px; }
   .group { margin-bottom:6px; }
@@ -292,8 +291,7 @@ function atPass(st, x){ if (st.areas.length && st.areas.indexOf(x.area || '') < 
 function filterBar(pool){
   return atBar(F, pool, 'f', '<select class="fsort" id="fsort">' + [['manual','Manual'],['plan','Date'],['due','Due'],['created','Created']].map(function(o){
     return '<option value="' + o[0] + '"' + (F.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
-    '<select class="fsort" id="fgroup"><option value="">All areas together</option><option value="1"' + (F.group ? ' selected' : '') + '>Grouped by area</option></select>' +
-    (planTab === 'plan' ? selButton(1) : ''));
+    '<select class="fsort" id="fgroup"><option value="">All areas together</option><option value="1"' + (F.group ? ' selected' : '') + '>Grouped by area</option></select>');
 }
 function wireFilters(){
   atWire(F, 'f', function(){ saveF(); render(); });
@@ -444,7 +442,7 @@ var planTab = 'today';
 function planSeg(){ var hasB = D.tasks.some(function(t){ return t.status === 'backlog'; }); if (!hasB && planTab === 'backlog') planTab = 'plan';
   return '<div class="seg" style="margin-top:8px">' + [['today','Today'],['plan','Plan']].concat(hasB ? [['backlog','Backlog']] : []).map(function(p){
   return '<button data-pt="' + p[0] + '" class="' + (planTab === p[0] || (planTab === 'day' && p[0] === 'plan') ? 'on' : '') + '">' + p[1] + '</button>'; }).join('') + '</div>' + addBtn('task', '+ Task'); }
-function wirePlanSeg(){ var sb = $('#selbtn'); if (sb) sb.onclick = function(){ SEL = SEL ? null : {}; selPanel = ''; reorderDay = null; render(); }; document.querySelectorAll('[data-pt]').forEach(function(b){ b.onclick = function(){ planTab = b.dataset.pt; reorderDay = null; render(); window.scrollTo(0, 0); }; }); }
+function wirePlanSeg(){ var sb = $('#selbtn'); if (sb) sb.onclick = function(ev){ ev.stopPropagation(); SEL = SEL ? null : {}; selPanel = ''; reorderDay = null; render(); }; document.querySelectorAll('[data-pt]').forEach(function(b){ b.onclick = function(){ planTab = b.dataset.pt; reorderDay = null; render(); window.scrollTo(0, 0); }; }); }
 
 var reorderDay = null;
 function roButton(day, n){
@@ -486,7 +484,7 @@ function renderPlan(){
     var d = addDays(D.today, i);
     var list = a.filter(function(t){ return dayOf(t) === d; }).sort(srt);
     html += '<div class="day' + (i === 0 ? ' today' : '') + (list.length ? '' : ' empty-day') + '" data-day="' + d + '"><h3 data-open="' + d + '" title="Open this day">' + (i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : esc(nice(d))) +
-      ' <small>' + list.length + '</small>' + roButton(d, list.length) + '</h3>' + list.map(function(t){ return taskHtml(t, {showArea:true, reorder: reorderDay === d}); }).join('') + '</div>';
+      ' <small>' + list.length + '</small>' + roButton(d, list.length) + (i === 0 ? selButton(a.length) : '') + '</h3>' + list.map(function(t){ return taskHtml(t, {showArea:true, reorder: reorderDay === d}); }).join('') + '</div>';
   }
   html += '</div></div>';
   var later = a.filter(function(t){ var x = dayOf(t); return x && x > addDays(D.today, nDays - 1); }).sort(function(x, y){ return dayOf(x).localeCompare(dayOf(y)); });
@@ -496,7 +494,7 @@ function renderPlan(){
   if (past.length) html += '<h2>Overdue or carried over <span class="n">' + past.length + '</span></h2>' + past.map(function(t){ return taskHtml(t, {showArea:true}); }).join('');
   if (later.length) html += '<h2>Later <span class="n">' + later.length + '</span></h2>' + later.map(function(t){ return taskHtml(t, {showArea:true}); }).join('');
   $('#main').innerHTML = html; wire(); wireDrag(); wireFilters(); wirePlanSeg(); wireReorder();
-  document.querySelectorAll('[data-open]').forEach(function(h){ h.onclick = function(ev){ if (ev.target.closest('[data-ro]')) return;
+  document.querySelectorAll('[data-open]').forEach(function(h){ h.onclick = function(ev){ if (ev.target.closest('[data-ro], #selbtn')) return;
     var d = h.dataset.open; if (d === D.today) { planTab = 'today'; } else { dayView = d; planTab = 'day'; } reorderDay = null; render(); window.scrollTo(0, 0); }; });
   selWire();
 }
