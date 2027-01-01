@@ -632,7 +632,7 @@ function devList(rows){
 
 var sQuery = '';
 function renderSearch(){
-  $('#main').innerHTML = '<input id="sq" type="search" placeholder="Search tasks, backlog, queue and thoughts" style="margin-top:10px" value="' + esc(sQuery) + '"><div id="sres"></div>' +
+  $('#main').innerHTML = '<input id="sq" type="search" placeholder="Search tasks, queue and thoughts" style="margin-top:10px" value="' + esc(sQuery) + '"><div id="sres"></div>' +
     (GAS ? '<div style="margin-top:28px;color:var(--quiet)"><button class="btn" id="pairbtn">Pair a device</button><div id="pairout" style="margin-top:8px"></div><div id="devlist" style="margin-top:16px"></div></div>' : '');
   if (GAS) devList();
   if ($('#pairbtn')) $('#pairbtn').onclick = function(){ var b = this; b.disabled = true; run('newPairCode').then(function(c){ b.disabled = false; $('#pairout').innerHTML = 'Code <b style="font-size:22px;letter-spacing:3px;color:var(--ink)">' + esc(c) + '</b> \u00b7 type it into the Home Screen app within 10 minutes.'; }, function(e){ b.disabled = false; toast('Could not make a code: ' + (e && e.message || e)); }); };
@@ -1065,7 +1065,7 @@ function taskPanel(t){
     sec('notes', 'Notes', t.notes ? t.notes.slice(0, 40) + (t.notes.length > 40 ? '\u2026' : '') : '', '<textarea id="t_notes">' + esc(t.notes) + '</textarea>') +
     (isNew ? '' : '<div class="meta" style="margin-top:8px"><span>added ' + esc(nice(t.created)) + '</span>' + (t.source ? '<span>' + esc(t.source) + '</span>' : '') + '</div>') +
     '<div class="row" style="margin-top:14px"><button class="btn solid" id="t_save">Save</button>' +
-    (isNew ? '' : t.status === 'done' ? '<button class="btn" id="t_undone">Not done</button>' : '<button class="btn" id="t_move">' + (t.status === 'backlog' ? 'Bring in' : 'To backlog') + '</button><button class="btn" id="t_drop">Drop</button>') +
+    (isNew ? '' : t.status === 'done' ? '<button class="btn" id="t_undone">Not done</button>' : (t.status === 'backlog' ? '<button class="btn" id="t_move">Bring in</button>' : '') + '<button class="btn" id="t_drop">Drop</button>') +
     '<button class="btn" id="t_close">Close</button></div>';
   $('#sheet').classList.add('open');
   if (isNew) $('#t_title').focus();
@@ -1099,8 +1099,8 @@ function taskPanel(t){
     } else call('saveTask', t).then(function(){ toast('Saved'); });
     close(); render(); };
   if ($('#t_undone')) $('#t_undone').onclick = function(){ t.status = 'open'; t.completed = ''; call('setStatus', t.id, 'open'); RV = {}; toast('Back on your list'); close(); render(); };
-  if (!isNew && $('#t_move')) {
-    $('#t_move').onclick = function(){ t.status = t.status === 'backlog' ? 'open' : 'backlog'; call('setStatus', t.id, t.status); close(); render(); };
+  if (!isNew && $('#t_drop')) {
+    if ($('#t_move')) $('#t_move').onclick = function(){ t.status = t.status === 'backlog' ? 'open' : 'backlog'; call('setStatus', t.id, t.status); close(); render(); };
     $('#t_drop').onclick = function(){ t.status = 'dropped'; call('setStatus', t.id, 'dropped'); close(); render(); };
   }
 }
