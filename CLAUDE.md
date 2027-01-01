@@ -2,6 +2,8 @@
 
 This file tells Claude everything it needs to know to work effectively on this project across sessions.
 
+> **Two journals live in this repo.** This file covers the original Progress Journal (`index.html` at the root, Notion-based). The new 2027 Journal is in `app/` and has its own instructions in `app/CLAUDE.md`.
+
 ---
 
 ## Project Overview
