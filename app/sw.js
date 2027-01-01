@@ -1,4 +1,4 @@
-const C = 'journal-v11';
+const C = 'journal-v12';
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(C).then(c => c.addAll(['./', './index.html', './manifest.json', './icon-180.png'])));
   self.skipWaiting();
