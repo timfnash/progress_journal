@@ -109,6 +109,8 @@
   .fchip[data-fk="a"][data-fv=""]::before { background:var(--card); box-shadow:inset 0 0 0 1px var(--stone); }
   .fsort { width:auto; margin-left:auto; padding:5px 28px 5px 12px; -webkit-appearance:none; appearance:none; background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239aa0a6' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 11px center; color:var(--quiet); border:1px solid var(--line) !important; border-radius:16px; box-shadow:none; font:500 16px Jost, sans-serif; zoom:.8125; }
   .fsort + .fsort { margin-left:0; }
+  .fsort:focus { outline:none; border-color:var(--green) !important; }
+  select:focus, input:focus, textarea:focus, button:focus { outline-color:var(--green); }
   .more { background:none; border:0; color:var(--gold); font:500 13px Jost, sans-serif; padding:10px 2px 0; cursor:pointer; }
   label.check { display:flex; gap:8px; align-items:center; color:var(--ink); font-size:14px; margin-top:12px; }
   label.check input { width:auto; }
@@ -573,7 +575,7 @@ function moveQueue(row, dir){
   var full = D.queue.filter(function(x){ return qActive(x) && x.row; }).sort(qManual);
   var q = full.filter(function(x){ return x.row === row; })[0], i = full.indexOf(q); if (i < 0) return;
   var j = i, step = dir === 'up' ? -1 : 1;
-  do { j += step; } while (j >= 0 && j < full.length && !qPass(full[j]));
+  do { j += step; } while (j >= 0 && j < full.length && (!qPass(full[j]) || (QF.group && (full[j].area || '') !== (q.area || ''))));
   if (j < 0 || j >= full.length) return;
   full.splice(i, 1); full.splice(j, 0, q);
   full.forEach(function(x, k){ x.order = k + 1; });
@@ -587,16 +589,16 @@ function renderQueue(){
     title: function(a, b){ return a.title.localeCompare(b.title); },
     kind: function(a, b){ return (a.kind || '').localeCompare(b.kind || '') || a.title.localeCompare(b.title); }, manual: qManual }[QF.sort] || qManual;
   if (qReorder && QF.sort !== 'manual') qReorder = false;
-  items.sort(srt);
+  items.sort(QF.group ? byArea(srt) : srt);
   var opt = function(list, cur){ return list.map(function(o){ return '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join(''); };
   var html = '<div class="fbar">' + [['read','Read'],['watch','Watch'],['listen','Listen']].map(function(m){
       return '<button class="fchip' + (QF.modes.indexOf(m[0]) >= 0 ? ' on' : '') + '" data-qm="' + m[0] + '">' + MODE_ICON[m[0]] + ' ' + m[1] + '</button>'; }).join('') +
-    '<select class="fsort" id="qsort">' + opt([['manual','My order'],['new','Newest first'],['old','Oldest first'],['title','Title']], QF.sort) + '</select></div>' +
-    atBar(QF, D.queue.filter(qActive), 'q', '');
+    '</div>' +
+    atBar(QF, D.queue.filter(qActive), 'q', '<select class="fsort" id="qsort">' + opt([['manual','Manual'],['new','Newest first'],['old','Oldest first'],['title','Title']], QF.sort) + '</select>' + groupSel('qgroup', QF.group));
   if (QF.modes.length && !QF.areas.length && !QF.tags.length) html += '<div class="fbar"><button class="more" id="qclear" style="padding:0 2px">Clear filters</button></div>';
   html += '<h2>Queue <span class="n">' + items.length + '</span>' + (items.length > 1 ?
     '<button class="mini' + (qReorder ? ' on' : '') + '" id="qro">' + (qReorder ? 'Done' : 'Reorder') + '</button>' : '') + '</h2>';
-  html += items.map(function(q){
+  html += groupWrap(items, function(q){
     var s = q.status || 'want', meta = ['<span>' + MODE_ICON[modeOf(q.kind)] + ' ' + modeOf(q.kind) + '</span>'];
     if (q.area) meta.push('<span>' + esc(shortArea(q.area)) + '</span>');
     if (q.by) meta.push('<span>from ' + esc(q.by) + '</span>');
@@ -610,15 +612,16 @@ function renderQueue(){
     var title = esc(q.title);
     var tick = (q.row && !qReorder && (s === 'want' || s === 'started')) ? '<button class="tick" data-qs="finished" title="Done"></button>' : '';
     return '<div class="task" data-qrow="' + q.row + '" style="border-left-color:' + areaColor(q.area) + '">' + tick + '<div class="tbody"><div class="ttitle">' + title + '</div><div class="meta">' + meta.join('') + '</div></div><div class="btns">' + b + '</div></div>';
-  }).join('') || '<div class="empty">Nothing here.</div>';
+  }, QF.group) || '<div class="empty">Nothing here.</div>';
   $('#main').innerHTML = libSeg() + html; wireLib();
   function toggle(list, x){ var i = list.indexOf(x); if (i < 0) list.push(x); else list.splice(i, 1); }
   document.querySelectorAll('[data-qm]').forEach(function(b){ b.onclick = function(){ toggle(QF.modes, b.dataset.qm); saveQF(); renderQueue(); }; });
   atWire(QF, 'q', function(){ saveQF(); renderQueue(); });
   $('#qsort').onchange = function(){ QF.sort = this.value; saveQF(); renderQueue(); };
+  $('#qgroup').onchange = function(){ QF.group = !!this.value; saveQF(); renderQueue(); };
   if ($('#qclear')) $('#qclear').onclick = function(){ QF.modes = []; QF.areas = []; QF.tags = []; saveQF(); renderQueue(); };
   if ($('#qro')) $('#qro').onclick = function(){ qReorder = !qReorder;
-    if (qReorder && QF.sort !== 'manual') { QF.sort = 'manual'; saveQF(); toast('Sort switched to My order'); } renderQueue(); };
+    if (qReorder && QF.sort !== 'manual') { QF.sort = 'manual'; saveQF(); toast('Sort switched to Manual'); } renderQueue(); };
   document.querySelectorAll('[data-qmv]').forEach(function(b){ b.onclick = function(){ moveQueue(+b.closest('[data-qrow]').dataset.qrow, b.dataset.qmv); }; });
   function qOf(el){ var row = +el.closest('[data-qrow]').dataset.qrow; return D.queue.filter(function(x){ return x.row === row; })[0]; }
   function markStarted(q){ if ((q.status || 'want') !== 'want') return; q.status = 'started'; call('setQueueStatus', q.row, 'started'); setTimeout(renderQueue, 300); }
@@ -787,11 +790,12 @@ function renderThoughts(){
       function(){ if (view === 'library' && libTab === 'thoughts') { $('#main').innerHTML = libSeg() + '<div class="loading">Thoughts need a connection to load.</div>'; wireLib(); } });
     return;
   }
-  var html = libSeg() + atBar(TF, TH.filter(function(e){ return TTYPES.indexOf(e.type) >= 0; }), 't', sortSel('tsort', TF.sort)) +
+  var html = libSeg() + atBar(TF, TH.filter(function(e){ return TTYPES.indexOf(e.type) >= 0; }), 't', sortSel('tsort', TF.sort) + groupSel('tgroup', TF.group)) +
     '<input id="tq" class="search" type="search" placeholder="Search thoughts" value="' + esc(tQuery) + '"><div id="tres"></div>';
   $('#main').innerHTML = html; wireLib();
   atWire(TF, 't', function(){ saveTF(); renderThoughts(); });
   $('#tsort').onchange = function(){ TF.sort = this.value; saveTF(); thoughtList(); };
+  $('#tgroup').onchange = function(){ TF.group = !!this.value; saveTF(); thoughtList(); };
   $('#tq').oninput = function(){ tQuery = this.value; thoughtList(); };
   thoughtList();
 }
@@ -804,14 +808,14 @@ function thoughtList(){
     var hay = (e.text + ' ' + e.tags + ' ' + e.area + ' ' + e.type).toLowerCase();
     return terms.every(function(w){ return hay.indexOf(w) >= 0; });
   });
-  list = list.slice().sort(bySort(TF.sort));
-  $('#tres').innerHTML = '<h2>Thoughts <span class="n">' + list.length + '</span></h2>' + (list.map(function(e){
+  list = list.slice().sort(TF.group ? byArea(bySort(TF.sort)) : bySort(TF.sort));
+  $('#tres').innerHTML = '<h2>Thoughts <span class="n">' + list.length + '</span></h2>' + (groupWrap(list, function(e){
     var meta = ['<span>' + esc(nice(e.date)) + (e.time ? ' ' + esc(e.time) : '') + '</span>'];
     if (e.area) meta.push('<span>' + esc(shortArea(e.area)) + '</span>');
     if (e.tags) meta.push('<span class="chip">' + esc(e.tags) + '</span>');
     if (e.links) meta.push(linksA(e.links));
     return '<div class="task" data-trow="' + e.row + '" style="border-left-color:' + areaColor(e.area) + '"><div class="tbody"><div class="ttitle pre">' + (e.private ? '\ud83d\udd12 ' : '') + esc(e.text) + '</div><div class="meta">' + meta.join('') + '</div></div></div>';
-  }).join('') || '<div class="empty">Nothing here.</div>');
+  }, TF.group) || '<div class="empty">Nothing here.</div>');
   document.querySelectorAll('[data-trow]').forEach(function(el){ el.onclick = function(ev){ if (ev.target.tagName === 'A') return;
     editThought(TH.filter(function(x){ return x.row === +el.dataset.trow; })[0]); }; });
 }
@@ -858,9 +862,17 @@ function editEntry(e, after){
     close(); };
 }
 
-var NOTES = null, nQuery = '', NF = { kind:'all', sort:'new', areas:[], tags:[] };
+var NOTES = null, nQuery = '', NF = (function(){ try { return JSON.parse(localStorage.getItem('jn')) || null; } catch(e){ return null; } })() || { kind:'all', sort:'edited', areas:[], tags:[] };
+NF.areas = NF.areas || []; NF.tags = NF.tags || [];
+function saveNF(){ try { localStorage.setItem('jn', JSON.stringify(NF)); } catch(e){} }
+function noteSorter(sort){ var c = function(n){ return n.created || n.updated || ''; }, t = function(a, b){ return a.name.localeCompare(b.name); };
+  return sort === 'edited' ? function(a, b){ return tsOf(b) - tsOf(a) || t(a, b); } : sort === 'title' ? t : sort === 'old' ? function(a, b){ return c(a).localeCompare(c(b)) || t(a, b); } : function(a, b){ return c(b).localeCompare(c(a)) || t(a, b); }; }
 function tsOf(x){ if (x.ts) return x.ts; var p = (x.date || x.updated || '').split('-'), h = (x.time || '0:0').split(':'); return p.length === 3 ? new Date(+p[0], +p[1]-1, +p[2], +h[0], +h[1]).getTime() : 0; }
 function bySort(sort){ return function(a, b){ return sort === 'old' ? tsOf(a) - tsOf(b) : tsOf(b) - tsOf(a); }; }
+function groupSel(id, on){ return '<select class="fsort" id="' + id + '"><option value="">All areas together</option><option value="1"' + (on ? ' selected' : '') + '>Grouped by area</option></select>'; }
+function groupWrap(list, fn, on){ if (!on) return list.map(fn).join(''); var out = '', cur = null, buf = '';
+  list.forEach(function(x){ var a = areaIdx(x); if (cur !== null && a !== cur) { out += '<div class="group">' + buf + '</div>'; buf = ''; } cur = a; buf += fn(x); });
+  return out + (buf ? '<div class="group">' + buf + '</div>' : ''); }
 function sortSel(id, cur){ return '<select class="fsort" id="' + id + '">' + [['new','Newest first'],['old','Oldest first']].map(function(o){ return '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>'; }
 if (NF.kind === 'source') NF.kind = 'note';
 function renderNotes(){
@@ -870,26 +882,27 @@ function renderNotes(){
       function(){ if (view === 'library' && libTab === 'docs') { $('#main').innerHTML = libSeg() + '<div class="loading">Docs need a connection to load.</div>'; wireLib(); } });
     return;
   }
-  var html = libSeg() + atBar(NF, NOTES.filter(function(n){ return n.kind === 'draft'; }), 'n', sortSel('nsort', NF.sort)) +
+  var html = libSeg() + atBar(NF, NOTES.filter(function(n){ return n.kind === 'draft'; }), 'n', '<select class="fsort" id="nsort">' + [['edited','Recently edited'],['new','Newest first'],['old','Oldest first'],['title','Title']].map(function(o){ return '<option value="' + o[0] + '"' + (NF.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' + groupSel('ngroup', NF.group)) +
     '<input id="nq" class="search" type="search" placeholder="Search drafts" value="' + esc(nQuery) + '"><div id="nres"></div>';
   $('#main').innerHTML = html; wireLib();
-  atWire(NF, 'n', renderNotes);
-  $('#nsort').onchange = function(){ NF.sort = this.value; noteList(); };
+  atWire(NF, 'n', function(){ saveNF(); renderNotes(); });
+  $('#nsort').onchange = function(){ NF.sort = this.value; saveNF(); noteList(); };
+  $('#ngroup').onchange = function(){ NF.group = !!this.value; saveNF(); noteList(); };
   $('#nq').oninput = function(){ nQuery = this.value; noteList(); };
   noteList();
 }
 function noteList(){
   var terms = nQuery.toLowerCase().split(/\s+/).filter(Boolean);
   var list = NOTES.filter(function(n){ return n.kind === 'draft' && atPass(NF, n) && terms.every(function(w){ return (n.name + ' ' + (n.tags || '')).toLowerCase().indexOf(w) >= 0; }); });
-  list.sort(bySort(NF.sort));
-  $('#nres').innerHTML = '<h2>Drafts <span class="n">' + list.length + '</span></h2>' + (list.map(function(n){
+  list.sort(NF.group ? byArea(noteSorter(NF.sort)) : noteSorter(NF.sort));
+  $('#nres').innerHTML = '<h2>Drafts <span class="n">' + list.length + '</span></h2>' + (groupWrap(list, function(n){
     var meta = [];
     if (n.area) meta.push('<span>' + esc(shortArea(n.area)) + '</span>');
     if (n.tags) meta.push('<span class="chip">' + esc(n.tags) + '</span>');
     meta.push('<span>edited ' + esc(nice(n.updated)) + '</span>');
     return '<a class="task" href="' + esc(n.url) + '" target="_blank" style="border-left-color:' + areaColor(n.area) + '"><div class="tbody"><div class="ttitle">' + esc(n.name.replace(/^(Source|Draft) \u2013 /, '')) +
       '</div><div class="meta">' + meta.join('') + '</div></div><div class="btns"><button class="mini" data-nedit="' + esc(n.id || '') + '" style="float:none">Edit</button></div></a>';
-  }).join('') || '<div class="empty">' + (NOTES.some(function(n){ return n.kind === 'draft'; }) ? 'Nothing matches.' : 'No drafts yet.') + '</div>');
+  }, NF.group) || '<div class="empty">' + (NOTES.some(function(n){ return n.kind === 'draft'; }) ? 'Nothing matches.' : 'No drafts yet.') + '</div>');
   document.querySelectorAll('[data-nedit]').forEach(function(b){ b.onclick = function(ev){ ev.preventDefault(); ev.stopPropagation();
     var n = NOTES.filter(function(x){ return x.id === b.dataset.nedit; })[0]; if (n) editDoc(n); }; });
 }

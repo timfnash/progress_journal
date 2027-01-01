@@ -1,4 +1,4 @@
-const C = 'journal-v15';
+const C = 'journal-v16';
 const FILES = ['./', './index.html', './manifest.json', './icon-180.png'];
 self.addEventListener('install', e => {
   // cache: 'reload' skips the browser's own cache, so a new version never stores an old screen.
