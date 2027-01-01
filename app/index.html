@@ -102,7 +102,8 @@
   .fbar { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:10px 0 2px; }
   .fchip { background:none; border:1px solid var(--line); color:var(--quiet); border-radius:14px; padding:4px 10px; font:500 13px Jost, sans-serif; cursor:pointer; }
   .fchip.on { border-color:var(--c, var(--gold)); color:var(--c, var(--gold)); background:rgba(255,255,255,.04); }
-  .fsort { width:auto; padding:4px 0 4px 6px; margin-left:auto; background:transparent; color:var(--quiet); border:0 !important; border-radius:0; box-shadow:none; transform:scale(.8125); transform-origin:right center; }
+  .fsort { width:auto; margin-left:auto; padding:5px 28px 5px 12px; -webkit-appearance:none; appearance:none; background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239aa0a6' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 11px center; color:var(--quiet); border:1px solid var(--line) !important; border-radius:16px; box-shadow:none; font:500 16px Jost, sans-serif; zoom:.8125; }
+  .fsort + .fsort { margin-left:0; }
   .more { background:none; border:0; color:var(--gold); font:500 13px Jost, sans-serif; padding:10px 2px 0; cursor:pointer; }
   label.check { display:flex; gap:8px; align-items:center; color:var(--ink); font-size:14px; margin-top:12px; }
   label.check input { width:auto; }
@@ -284,7 +285,8 @@ function atPass(st, x){ if (st.areas.length && st.areas.indexOf(x.area || '') < 
 function filterBar(pool){
   return atBar(F, pool, 'f', '<select class="fsort" id="fsort">' + [['manual','Manual'],['plan','Date'],['due','Due'],['created','Created']].map(function(o){
     return '<option value="' + o[0] + '"' + (F.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
-    '<select class="fsort" id="fgroup" style="margin-left:10px"><option value="">All areas together</option><option value="1"' + (F.group ? ' selected' : '') + '>Grouped by area</option></select>');
+    '<select class="fsort" id="fgroup"><option value="">All areas together</option><option value="1"' + (F.group ? ' selected' : '') + '>Grouped by area</option></select>' +
+    (planTab === 'backlog' ? '' : '<button type="button" class="mini' + (SEL ? ' on' : '') + '" id="selbtn" style="float:none;padding:5px 12px;font-size:13px;border-radius:14px">' + (SEL ? 'Done' : 'Select') + '</button>'));
 }
 function wireFilters(){
   atWire(F, 'f', function(){ saveF(); render(); });
@@ -435,7 +437,7 @@ function groupByArea(list, opts){
 var planTab = 'today';
 function planSeg(){ var hasB = D.tasks.some(function(t){ return t.status === 'backlog'; }); if (!hasB && planTab === 'backlog') planTab = 'plan';
   return '<div class="seg" style="margin-top:8px">' + [['today','Today'],['plan','Plan']].concat(hasB ? [['backlog','Backlog']] : []).map(function(p){
-  return '<button data-pt="' + p[0] + '" class="' + (planTab === p[0] || (planTab === 'day' && p[0] === 'plan') ? 'on' : '') + '">' + p[1] + '</button>'; }).join('') + '</div>' + (planTab === 'backlog' ? addBtn('task', '+ Task') : '<div style="display:flex;gap:8px">' + addBtn('task', '+ Task') + '<button class="btn' + (SEL ? ' gold' : '') + '" id="selbtn" style="margin:8px 0;flex:none;padding:0 18px">' + (SEL ? 'Cancel' : 'Select') + '</button></div>'); }
+  return '<button data-pt="' + p[0] + '" class="' + (planTab === p[0] || (planTab === 'day' && p[0] === 'plan') ? 'on' : '') + '">' + p[1] + '</button>'; }).join('') + '</div>' + addBtn('task', '+ Task'); }
 function wirePlanSeg(){ var sb = $('#selbtn'); if (sb) sb.onclick = function(){ SEL = SEL ? null : {}; selPanel = ''; reorderDay = null; render(); }; document.querySelectorAll('[data-pt]').forEach(function(b){ b.onclick = function(){ planTab = b.dataset.pt; reorderDay = null; render(); window.scrollTo(0, 0); }; }); }
 
 var reorderDay = null;
